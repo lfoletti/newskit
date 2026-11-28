@@ -97,6 +97,8 @@ CHAMPS_NOEUD = {
     "captured_at": "métadonnée",
     "author": "métadonnée",
     "contributor": "métadonnée",
+    "nature": "métadonnée : le type du nœud dans l'ontologie du média (notion, model, procedure, result… ; graphe "
+    "scientifique, 15.11.2026) ; absente d'un lot sans ontologie",
     "rationale": "description de l'entité",
     "evidence": "hors classe : citation de la fiche qui fonde le rationale, vérifiée à l'extraction ; jamais versée "
     "(droits : notice d'une fiche réservée, extrait servi de 120 mots au plus)",
@@ -375,7 +377,10 @@ def lot_vers_cortexdb(lot: dict, entete: dict, corps: str, racine: Path, canon: 
                     "_source": source,
                     "_producer": PRODUCTEUR,
                     "newskit_id": n["id"],
-                    **{k: n.get(k) for k in ("source_url", "captured_at", "author", "contributor", "source_location")},
+                    **{
+                        k: n.get(k)
+                        for k in ("source_url", "captured_at", "author", "contributor", "source_location", "nature")
+                    },
                 },
             },
         )

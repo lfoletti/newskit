@@ -384,3 +384,15 @@ def test_le_bilan_de_la_construction_porte_les_comptes_du_versement():
         "alias_fondus": 1,
         "alias_refuses": 0,
     }
+
+
+def test_la_nature_d_un_noeud_entre_au_cerveau_et_un_lot_sans_nature_ne_change_pas(tmp_path):
+    """Graphe scientifique (15.11.2026) : notion, model, procedure, result… sont des types de nœud, que le site compte
+    dans le cerveau. Un lot qui n'en porte pas (gouvernance) garde son versement, donc son empreinte."""
+    sans = pc.lot_vers_cortexdb(LOT, {}, "Corps.", tmp_path)
+    assert all("nature" not in pc.chaines(e["metadata"]) for e in sans["entites"])
+    lot = {**LOT, "nodes": [{**n, "nature": "procedure"} if n["id"] == "minimisation" else n for n in LOT["nodes"]]}
+    avec = pc.lot_vers_cortexdb(lot, {}, "Corps.", tmp_path)
+    natures = {e["name"]: pc.chaines(e["metadata"]).get("nature") for e in avec["entites"]}
+    assert natures == {"Un article": None, "Minimisation": "procedure", "Data minimization": None}
+    assert pc.empreinte_fabriquee(avec) != pc.empreinte_fabriquee(sans)

@@ -5,7 +5,7 @@
 #   1. le fichier des termes privés manque (la garde échoue fermée) ;
 #   2. une ligne ajoutée ou un message de commit des commits envoyés contient un terme privé (une expression
 #      régulière étendue par ligne, casse ignorée, dans .git/info/termes-prives, que git ne suit pas) ;
-#   3. les commits envoyés touchent le code, les tests, le skill ou les crochets, et ruff ou pytest échouent.
+#   3. ruff échoue sur un fichier Python touché, ou pytest sur les tests des modules touchés.
 # Ne jamais le contourner par --no-verify.
 
 zero=0000000000000000000000000000000000000000
@@ -41,12 +41,31 @@ while read -r ref_locale sha_local ref_distante sha_distant; do
 done
 [ $statut -ne 0 ] && exit $statut
 
-if echo "$touches" | grep -q -E '(^| )(src/|tests/|skills/|hooks/|conftest.py|pyproject.toml)'; then
-	py="$racine/.venv/bin/python"
-	[ -x "$py" ] || py=python3
-	(unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE && cd "$racine" && "$py" -m ruff check . && "$py" -m ruff format --check . && "$py" -m pytest -q) || {
-		echo "pre-push : ruff ou pytest a échoué" >&2
-		exit 1
-	}
-fi
+# Méthode allégée (Lauro, 28.11.2026) : ruff sur les fichiers Python touchés, pytest sur les seuls tests des modules
+# touchés (tests/test_<module>*.py) et sur les tests touchés. La suite entière tourne en CI, à l'archivage.
+py="$racine/.venv/bin/python"
+[ -x "$py" ] || py=python3
+fichiers=$(printf '%s\n' $touches | sort -u | while read -r f; do [ -f "$racine/$f" ] && echo "$f"; done)
+pys=$(printf '%s\n' "$fichiers" | grep -E '\.py$')
+tests=$(printf '%s\n' "$fichiers" | while read -r f; do
+	case "$f" in
+	(tests/test_*.py | src/newskit/donnees_temoin/tests/test_*.py) echo "$f" ;;
+	(src/newskit/*.py)
+		m=$(basename "$f" .py)
+		for t in "$racine"/tests/test_"$m".py "$racine"/tests/test_"$m"_*.py; do [ -f "$t" ] && echo "${t#"$racine"/}"; done
+		;;
+	esac
+done | sort -u)
+[ -z "$pys" ] && exit 0
+# shellcheck disable=SC2086
+(unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE && cd "$racine" && "$py" -m ruff check $pys && "$py" -m ruff format --check $pys) || {
+	echo "pre-push : ruff a échoué" >&2
+	exit 1
+}
+[ -z "$tests" ] && exit 0
+# shellcheck disable=SC2086
+(unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE && cd "$racine" && "$py" -m pytest -q -p no:cacheprovider $tests) || {
+	echo "pre-push : pytest a échoué ($(echo $tests | wc -w | tr -d ' ') fichier(s) de tests)" >&2
+	exit 1
+}
 exit 0

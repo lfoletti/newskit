@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import signal
 import sqlite3
 import sys
 import threading
@@ -178,6 +179,9 @@ def main() -> int:
         def log_message(self, *args):
             pass
 
+    # L'appelant arrête l'encodeur par SIGTERM, qui tue Python sans passer par `finally` : le compte du passage ne
+    # s'écrivait jamais (28.11.2026, passage d'un graphe d'ingénierie : aucune ligne « vecteurs : … » au journal).
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     try:
         ThreadingHTTPServer(("127.0.0.1", a.port), Service).serve_forever()
     finally:

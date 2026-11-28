@@ -30,7 +30,7 @@ def routine(tmp_path, monkeypatch):
 
 
 def etape(g: str) -> list[str]:
-    return ["scripts/cerveau_cortexdb.py", "--graphe", g]
+    return ["scripts/cerveau_cortexdb.py", "--graphe", g, "--plafond", str(rh.PLAFOND_CERVEAU_S)]
 
 
 def test_un_passage_court_ne_reconstruit_pas_un_cerveau_continu(routine):

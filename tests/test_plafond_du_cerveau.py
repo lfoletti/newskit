@@ -1,0 +1,51 @@
+"""La nuit ne lance jamais seule une reconstruction complète du cerveau, ni un passage prévu au-delà de son plafond
+(Lauro, 28.11.2026 : « je ne veux plus jamais voir ce genre d'erreur », après 4 h de reconstruction non annoncée) :
+le passage est refusé avant d'écrire, l'ancien cerveau reste servi, le bilan le signale."""
+
+from __future__ import annotations
+
+import pytest
+
+from newskit import cerveau_cortexdb as cc
+from newskit import config_sources as cfg
+from newskit import routine_hebdo as rh
+
+
+@pytest.mark.parametrize(
+    ("mode", "force", "prevu", "refuse"),
+    [
+        ("complet", None, 14000, True),  # choisie seule par le plan : refusée
+        ("complet", None, None, True),  # même sans prévision
+        ("complet", "complet", 1200, False),  # demandée à la main, sous le plafond
+        ("en_place", None, 2400, True),  # au-dessus du plafond
+        ("en_place", None, 1200, False),
+        ("en_place", None, None, False),
+    ],
+)
+def test_le_plafond_refuse_la_reconstruction_non_demandee_et_le_passage_trop_long(mode, force, prevu, refuse):
+    raison = cc.refus_du_plafond("g", mode, "en place prévu en 9000 s", force, prevu, 1800)
+    assert bool(raison) is refuse
+    if refuse:
+        assert "refusé avant d'écrire" in raison and "--complet" in raison
+
+
+def test_sans_plafond_rien_n_est_refuse():
+    assert cc.refus_du_plafond("g", "complet", "", None, 99999, None) == ""
+
+
+def test_la_nuit_passe_son_plafond_et_signale_le_refus(monkeypatch):
+    vus = {}
+
+    def lancer(j, libelle, args, **k):
+        vus["args"] = args
+        return False, "  g : refusé avant d'écrire, reconstruction complète (x) ; l'ancien cerveau reste servi."
+
+    monkeypatch.setattr(rh, "lancer", lancer)
+    monkeypatch.setattr(cfg, "verse_cortexdb", lambda g: True)
+    monkeypatch.setattr(cfg, "cerveau_continu", lambda g: False)
+    j = rh.Journal()
+    signaux = []
+    monkeypatch.setattr(j, "signal", signaux.append)
+    rh.cerveau_cortexdb(j, "g", "")
+    assert vus["args"][-2:] == ["--plafond", str(rh.PLAFOND_CERVEAU_S)]
+    assert signaux and "refusé avant d'écrire" in signaux[0]

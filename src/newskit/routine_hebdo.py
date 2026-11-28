@@ -133,7 +133,12 @@ def alias_sans_cible(g: str) -> list[str]:
     return sorted(out)
 
 
-def cerveau_cortexdb(j: Journal, g: str, etiquette: str, court: bool | None = None) -> None:
+PLAFOND_CERVEAU_S = 1800  # un passage du cerveau de nuit : 19 min le 27.11.2026, en place
+
+
+def cerveau_cortexdb(
+    j: Journal, g: str, etiquette: str, court: bool | None = None, plafond: int | None = PLAFOND_CERVEAU_S
+) -> None:
     """Le cerveau CortexDB du graphe, reconstruit après l'index, la pyramide et les cartes (CortexDB est la base du moteur,
     22.10.2026) : lots et synthèses versés tels quels, vecteurs repris ou encodés en local, aucun appel au modèle.
     Seulement pour un graphe engagé au registre (`graphes.<nom>.cortexdb: true`)."""
@@ -144,9 +149,17 @@ def cerveau_cortexdb(j: Journal, g: str, etiquette: str, court: bool | None = No
         # Le passage continu écrit ce cerveau en journée ; une construction le suspendrait pour un seul lien déposé.
         j.dire(f"  cerveau CortexDB{etiquette} : passage court, le cerveau continu attend le contrôle de la nuit")
         return
-    ok, _ = lancer(
-        j, f"cerveau CortexDB{etiquette}", ["scripts/cerveau_cortexdb.py", "--graphe", g], garder=1, delai=5 * 3600
+    # Jamais de reconstruction choisie seule la nuit, ni de passage prévu au-delà de PLAFOND_CERVEAU_S (Lauro,
+    # 28.11.2026, après 4 h de reconstruction non annoncée) : refusé avant d'écrire, signalé au bilan.
+    ok, sortie = lancer(
+        j,
+        f"cerveau CortexDB{etiquette}",
+        ["scripts/cerveau_cortexdb.py", "--graphe", g, *(["--plafond", str(plafond)] if plafond else [])],
+        garder=1,
+        delai=5 * 3600,
     )  # 3 h d'attente d'un encodeur au plus
+    if not ok and (refus := [l.strip() for l in sortie.splitlines() if "refusé avant d'écrire" in l]):
+        j.signal(f"cerveau CortexDB{etiquette} : {refus[-1]}")
     if ok and (perdus := alias_sans_cible(g)):
         j.signal(f"cerveau CortexDB{etiquette} : {len(perdus)} alias sans cible ({', '.join(perdus[:10])})")
     if continu and ok:
@@ -188,7 +201,7 @@ def premier_cerveau(j: Journal, g: str, etiquette: str) -> None:
     from newskit import cerveau_cortexdb as cc  # noqa: PLC0415
 
     if cfg.verse_cortexdb(g) and not cc.chemin_cerveau(g).exists():
-        cerveau_cortexdb(j, g, f"{etiquette}, premier passage")
+        cerveau_cortexdb(j, g, f"{etiquette}, premier passage", plafond=None)  # sans cerveau, rien à garder servi
 
 
 # Les sources qui ne suivent pas une actualité : le canon et les dépôts se remplissent à la demande, une bibliothèque ou

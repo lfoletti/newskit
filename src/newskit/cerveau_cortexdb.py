@@ -20,6 +20,11 @@ vecteurs laissés par `delete_document_graph`, corrigés en v2.137.0) ; elle ser
   publication (un graphe audio 833 → 563 Mo, mesure identique) ;
 - le cerveau neuf ne remplace l'ancien que complet (tout encodé, aucun morceau sans document).
 
+Plafond (Lauro, 28.11.2026 : « je ne veux plus jamais voir une reconstruction "silencieuse" du cerveau ») : sous
+`--plafond <s>`, que la routine de nuit passe toujours, une reconstruction complète non demandée ou un passage prévu
+au-delà du plafond s'arrête avant d'écrire (sortie 3), l'ancien cerveau reste servi et le bilan le signale avec la
+commande à lancer après accord. Le premier cerveau d'un graphe se construit sans plafond.
+
     python3 -m newskit.cerveau_cortexdb --graphe <graphe> [--reprendre-de <cerveau.db> …]   # même encodeur seulement
 """
 
@@ -718,8 +723,36 @@ def a_change(mode: str, versement: dict) -> bool:
     return mode == "complet" or any(versement.get(k) for k in ("remplaces", "ajoutes", "retires", "alias_fondus"))
 
 
+class PassageRefuse(SystemExit):
+    """Un passage que le plafond refuse avant d'écrire : l'ancien cerveau reste servi (Lauro, 28.11.2026 : « je ne veux
+    plus jamais voir ce genre d'erreur », après une reconstruction de 4 h choisie seule par la routine)."""
+
+
+def refus_du_plafond(
+    graphe: str, mode: str, raison: str, force: str | None, prevu: int | None, plafond: int | None
+) -> str:
+    """La raison de refuser ce passage, vide s'il part. Sous un plafond, jamais de reconstruction complète choisie
+    seule (elle se lance à la main, `--complet`), ni de passage prévu plus long que le plafond."""
+    if plafond is None:
+        return ""
+    if mode == "complet" and force != "complet":
+        quoi = f"reconstruction complète ({raison or 'sans raison'}{f', prévue en {prevu} s' if prevu else ''})"
+    elif prevu is not None and prevu > plafond:
+        quoi = f"passage prévu en {prevu} s, au-dessus du plafond de {plafond} s"
+    else:
+        return ""
+    return (
+        f"  {graphe} : refusé avant d'écrire, {quoi} ; l'ancien cerveau reste servi. Après accord : "
+        f"python3 -m newskit.cerveau_cortexdb --graphe {graphe} --complet"
+    )
+
+
 def construire(
-    graphe: str, reprendre_de: list[Path] | None = None, couche1: bool = False, force: str | None = None
+    graphe: str,
+    reprendre_de: list[Path] | None = None,
+    couche1: bool = False,
+    force: str | None = None,
+    plafond: int | None = None,
 ) -> dict:
     from newskit import config_sources as cfg  # noqa: PLC0415
 
@@ -733,10 +766,12 @@ def construire(
     if attendu:
         print(f"  {graphe} : {attendu} s d'attente d'un essai d'encodeur", file=sys.stderr)
     with verrou_du_cerveau(graphe):  # du clone à la publication ; un passage continu en cours finit d'abord
-        return _construire(graphe, reprendre_de, couche1, force)
+        return _construire(graphe, reprendre_de, couche1, force, plafond)
 
 
-def _construire(graphe: str, reprendre_de: list[Path] | None, couche1: bool, force: str | None) -> dict:
+def _construire(
+    graphe: str, reprendre_de: list[Path] | None, couche1: bool, force: str | None, plafond: int | None = None
+) -> dict:
     from newskit import config_sources as cfg  # noqa: PLC0415
 
     DOSSIER.mkdir(parents=True, exist_ok=True)
@@ -775,6 +810,9 @@ def _construire(graphe: str, reprendre_de: list[Path] | None, couche1: bool, for
     alerte = alerte_du_plan(plan)
     if alerte:
         print(f"  {graphe} : {alerte}", file=sys.stderr)
+    refus = refus_du_plafond(graphe, mode, raison, force, prevu, plafond)
+    if refus:
+        raise PassageRefuse(refus)
     effacer(neuf)
     if mode == "en_place":
         cloner(cible, neuf)
@@ -912,11 +950,20 @@ def main() -> int:
     m = ap.add_mutually_exclusive_group()
     m.add_argument("--complet", action="store_const", const="complet", dest="force", help="reconstruire en entier")
     m.add_argument("--en-place", action="store_const", const="en_place", dest="force", help="en place ou arrêt")
+    ap.add_argument(
+        "--plafond",
+        type=int,
+        help="secondes : refuser avant d'écrire un passage prévu plus long, et toute reconstruction non demandée",
+    )
     a = ap.parse_args()
     if not BINAIRE.exists() or not PYTHON_CLIENT.exists():
         print(f"  CortexDB absent : {BINAIRE} et {PYTHON_CLIENT} (CHANTIER_PILOTE_CORTEXDB.md)", file=sys.stderr)
         return 2
-    b = construire(a.graphe, a.reprendre_de, a.couche1, a.force)
+    try:
+        b = construire(a.graphe, a.reprendre_de, a.couche1, a.force, a.plafond)
+    except PassageRefuse as e:
+        print(e.code, file=sys.stderr)
+        return 3
     print(
         f"  {a.graphe} ({b['mode']}) : {b['inchanges']} inchangés, {b['remplaces']} remplacés, {b['ajoutes']} ajoutés, "
         f"{b['retires']} retirés ; {b['lots']} lots, {b['syntheses']} synthèses, {b['lignes']} morceaux ; vecteurs repris "

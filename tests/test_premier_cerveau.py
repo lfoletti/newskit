@@ -17,7 +17,11 @@ from newskit import routine_hebdo as rh
 @pytest.fixture
 def construits(monkeypatch, tmp_path):
     vus = []
-    monkeypatch.setattr(rh, "cerveau_cortexdb", lambda j, g, etiquette, court=None: vus.append((g, etiquette)))
+    monkeypatch.setattr(
+        rh,
+        "cerveau_cortexdb",
+        lambda j, g, etiquette, court=None, **k: vus.append((g, etiquette, k.get("plafond", "défaut"))),
+    )
     monkeypatch.setattr(cc, "chemin_cerveau", lambda g: tmp_path / f"{g}.db")
     monkeypatch.setattr(cfg, "verse_cortexdb", lambda g: g != "sans_cerveau_engage")
     (tmp_path / "deja.db").write_text("", encoding="utf-8")
@@ -26,7 +30,7 @@ def construits(monkeypatch, tmp_path):
 
 def test_un_graphe_sans_cerveau_le_recoit_avant_ses_lecteurs(construits):
     rh.premier_cerveau(rh.Journal(), "neuf", " (neuf)")
-    assert construits == [("neuf", " (neuf), premier passage")]
+    assert construits == [("neuf", " (neuf), premier passage", None)]  # sans cerveau : sans plafond
 
 
 @pytest.mark.parametrize("graphe", ["deja", "sans_cerveau_engage"])
@@ -38,7 +42,7 @@ def test_un_cerveau_present_ou_un_graphe_non_engage_n_est_pas_construit_d_avance
 def test_le_premier_cerveau_vient_avant_tous_les_lecteurs_sans_composition(construits, monkeypatch):
     ordre = []
     monkeypatch.setattr(rh, "lancer", lambda j, libelle, args, **k: ordre.append(args[0]) or (True, ""))
-    monkeypatch.setattr(rh, "cerveau_cortexdb", lambda j, g, etiquette, court=None: ordre.append("cerveau"))
+    monkeypatch.setattr(rh, "cerveau_cortexdb", lambda j, g, etiquette, court=None, **k: ordre.append("cerveau"))
     monkeypatch.setattr(rh, "tendances", lambda j, g, etiquette: ordre.append("tendances"))
     j = rh.Journal()
     rh.premiers_lecteurs(j, "neuf", "")

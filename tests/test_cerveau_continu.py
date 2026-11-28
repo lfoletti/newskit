@@ -414,7 +414,7 @@ def test_la_construction_attend_la_fin_du_passage_continu(tmp_path, monkeypatch)
     monkeypatch.setattr(cc, "attendre_encodeur", lambda g: 0)
     vus = []
 
-    def corps(graphe, reprendre_de, couche1, force):
+    def corps(graphe, reprendre_de, couche1, force, plafond=None):
         with cc.verrou_du_cerveau(graphe, attendre=False) as pris:
             vus.append(pris)  # un passage continu qui viendrait maintenant attendrait
         return {"graphe": graphe}

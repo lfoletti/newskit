@@ -492,12 +492,16 @@ def port_libre() -> int:
         return s.getsockname()[1]
 
 
-def attendre_port(port: int, delai: float = 60) -> None:
+def attendre_port(port: int, delai: float = 60, processus: subprocess.Popen | None = None) -> None:
+    """Attend que le port réponde. Avec `processus`, un serveur mort avant d'ouvrir arrête l'attente tout de suite
+    (28.11.2026 : un cortexdb-grpc sorti en cinq secondes a été attendu 900 s, sa place prise à l'aiguilleur)."""
     fin = time.time() + delai
     while time.time() < fin:
         with socket.socket() as s:
             if s.connect_ex(("127.0.0.1", port)) == 0:
                 return
+        if processus is not None and processus.poll() is not None:
+            raise RuntimeError(f"serveur mort, code {processus.poll()}, avant d'ouvrir le port {port}")
         time.sleep(0.3)
     raise RuntimeError(f"port {port} jamais ouvert")
 
@@ -526,7 +530,7 @@ class Serveur:
 
     def __enter__(self):
         self.p = subprocess.Popen([str(BINAIRE)], env=self.env, stdout=self.journal.open("a"), stderr=subprocess.STDOUT)
-        attendre_port(self.port, self.delai)
+        attendre_port(self.port, self.delai, self.p)
         return self
 
     def __exit__(self, *_):

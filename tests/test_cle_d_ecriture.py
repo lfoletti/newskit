@@ -160,7 +160,7 @@ def service(tmp_path, monkeypatch, continu: bool) -> list[dict]:
     monkeypatch.setattr(sc.signal, "signal", lambda *a: None)
     monkeypatch.setattr(cc, "DOSSIER", tmp_path)
     monkeypatch.setattr(cc, "Encodeur", Encodeur)
-    monkeypatch.setattr(cc, "attendre_port", lambda port, delai: None)
+    monkeypatch.setattr(cc, "attendre_port", lambda port, delai, processus=None: None)
     monkeypatch.setattr(ag, "partages_declares", lambda: {})
     monkeypatch.setattr(ag, "Aiguilleur", Aiguilleur)
     monkeypatch.setattr(sy, "modele_affine", lambda g: None)

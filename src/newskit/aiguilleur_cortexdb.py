@@ -498,7 +498,7 @@ def main() -> int:
             stdout=(cc.DOSSIER / f"{g}.serveur.log").open("a"),
             stderr=subprocess.STDOUT,
         )
-        cc.attendre_port(port, cc.CHAUFFE)
+        cc.attendre_port(port, cc.CHAUFFE, p)
         return p
 
     def a_relancer(g):

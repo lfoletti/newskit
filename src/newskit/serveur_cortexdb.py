@@ -199,7 +199,7 @@ def main() -> int:
                 stdout=journal.open("a"),
                 stderr=subprocess.STDOUT,
             )
-            cc.attendre_port(port, cc.CHAUFFE)
+            cc.attendre_port(port, cc.CHAUFFE, p)
             print(
                 f"cortexdb {a.graphe} : 127.0.0.1:{port}, {cerveau.stat().st_size / 1e6:.0f} Mo, ouvert en "
                 f"{time.time() - t0:.1f} s",

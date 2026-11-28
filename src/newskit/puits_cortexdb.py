@@ -1099,14 +1099,27 @@ def lots_du_graphe(graphe: str) -> list[Path]:
 CLE_D_EMPREINTE = ('"newskit_id":', '"contaixt_id":')
 
 
-def empreinte(v: dict) -> str:
-    """L'empreinte d'un versement, avant écriture : document, entités, relations (B15, versement en place). La clé de
-    l'identifiant du nœud s'y lit sous son ancien nom (contaixt_id, renommée newskit_id à N5) : le renommage ne fait
-    reverser aucun document ; un cerveau prend le nouveau nom au fil des versements qui changent."""
+# Les grandeurs dérivées d'un document : elles suivent le calcul qui les produit, pas le contenu que le lecteur voit.
+# Hors de l'empreinte depuis le 28.11.2026 : le réancrage des synthèses (K3) avait changé la seule `empreinte` de
+# 6 197 notions, texte égal, et le passage voulait réécrire 6 197 documents (5 h en place, ou la reconstruction).
+DERIVEES = ("empreinte", "degre")
+
+
+def empreinte(v: dict, derivees: bool = False) -> str:
+    """L'empreinte d'un versement, avant écriture : document, entités, relations (B15, versement en place), sans les
+    grandeurs dérivées du document (`DERIVEES` ; `derivees` : la forme d'avant le 28.11.2026, qui les comptait). La
+    clé de l'identifiant du nœud s'y lit sous son ancien nom (contaixt_id, renommée newskit_id à N5) : le renommage ne
+    fait reverser aucun document ; un cerveau prend le nouveau nom au fil des versements qui changent."""
     import hashlib  # noqa: PLC0415
 
+    document = v.get("document")
+    if not derivees and isinstance(document, dict) and isinstance(document.get("metadata"), dict):
+        document = {**document, "metadata": {k: x for k, x in document["metadata"].items() if k not in DERIVEES}}
     texte = json.dumps(
-        {k: v.get(k) for k in ("document", "entites", "relations")}, ensure_ascii=False, sort_keys=True, default=str
+        {"document": document, "entites": v.get("entites"), "relations": v.get("relations")},
+        ensure_ascii=False,
+        sort_keys=True,
+        default=str,
     ).replace(*CLE_D_EMPREINTE)
     return hashlib.sha256(texte.encode("utf-8")).hexdigest()[:24]
 
@@ -1119,8 +1132,9 @@ FORMES_PRECEDENTES: list = []
 
 
 def empreintes_precedentes(v: dict) -> set[str]:
-    """Les empreintes que ce versement avait sous les formes précédentes déclarées."""
-    return {empreinte(forme(v)) for forme in FORMES_PRECEDENTES}
+    """Les empreintes que ce versement avait sous les formes précédentes déclarées, et sous l'empreinte d'avant le
+    28.11.2026, qui comptait les grandeurs dérivées."""
+    return {empreinte(forme(v)) for forme in FORMES_PRECEDENTES} | {empreinte(v, derivees=True)}
 
 
 class EnPlace:

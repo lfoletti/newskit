@@ -724,6 +724,70 @@ def a_change(mode: str, versement: dict) -> bool:
     return mode == "complet" or any(versement.get(k) for k in ("remplaces", "ajoutes", "retires", "alias_fondus"))
 
 
+def meme_document(ancien: dict | None, document: dict, derivees: tuple[str, ...]) -> bool:
+    """Le cerveau tient-il déjà ce document : même titre, même texte, mêmes métadonnées hors grandeurs dérivées ?
+    `ancien` : la ligne de la table `documents` (title, content, metadata en JSON), None si elle manque."""
+    if ancien is None:
+        return False
+    try:
+        meta = json.loads(ancien.get("metadata") or "{}")
+    except ValueError:
+        return False
+    attendues = {k: x for k, x in (document.get("metadata") or {}).items() if k not in derivees}
+    return (
+        (ancien.get("title") or "") == (document.get("title") or "")
+        and (ancien.get("content") or "") == (document.get("content") or "")
+        and all(meta.get(k) == x for k, x in attendues.items())
+    )
+
+
+def aligner_releve(graphe: str, ecrire: bool = True) -> dict:
+    """Le relevé rejoint ce que le cerveau tient déjà, sans rien y écrire (Lauro, 28.11.2026) : une synthèse dont
+    l'empreinte du relevé diffère de celle du jour, mais dont le document du cerveau a le même titre, le même texte et
+    les mêmes métadonnées hors grandeurs dérivées, prend au relevé son empreinte du jour. Le passage suivant ne la
+    réécrit pas. Les fiches ne sont pas alignées : leurs entités et leurs relations ne se comparent pas ici."""
+    from newskit import config_sources as cfg  # noqa: PLC0415
+    from newskit import puits_cortexdb as pc  # noqa: PLC0415
+
+    p_emp, cible = DOSSIER / f"{graphe}.empreintes.json", chemin_cerveau(graphe)
+    notions_p = cfg.chemins_du_graphe(graphe)["base"] / "synthese" / "notions.json"
+    bilan = {"graphe": graphe, "syntheses": 0, "deja": 0, "alignees": 0, "a_reecrire": 0, "absentes_du_releve": 0}
+    if not (p_emp.exists() and cible.exists() and notions_p.exists()):
+        return bilan
+    relayee = pc.relayeur(cfg.charger_droits_auteurs())
+    with verrou_du_cerveau(graphe):  # le passage continu n'écrit pas le relevé pendant ce temps
+        releve = json.loads(p_emp.read_text(encoding="utf-8"))
+        c = sqlite3.connect(f"file:{cible}?mode=ro", uri=True, timeout=30)
+        c.row_factory = sqlite3.Row
+        try:
+            for cid, notion in json.loads(notions_p.read_text(encoding="utf-8"))["notions"].items():
+                v = pc.synthese_vers_cortexdb(cid, notion, relayee)
+                if not v:
+                    continue
+                bilan["syntheses"] += 1
+                ident, h = v["document"]["document_id"], pc.empreinte(v)
+                if ident not in releve:
+                    bilan["absentes_du_releve"] += 1
+                elif releve[ident] == h:
+                    bilan["deja"] += 1
+                else:
+                    ligne = c.execute(
+                        "SELECT title, content, metadata FROM documents WHERE id = ?", (ident,)
+                    ).fetchone()
+                    if meme_document(dict(ligne) if ligne else None, v["document"], pc.DERIVEES):
+                        releve[ident] = h
+                        bilan["alignees"] += 1
+                    else:
+                        bilan["a_reecrire"] += 1
+        finally:
+            c.close()
+        if ecrire and bilan["alignees"]:
+            tmp = p_emp.with_name(p_emp.name + ".tmp")
+            tmp.write_text(json.dumps(releve, ensure_ascii=False), encoding="utf-8")
+            os.replace(tmp, p_emp)
+    return bilan
+
+
 class PassageRefuse(SystemExit):
     """Un passage que le plafond refuse avant d'écrire : l'ancien cerveau reste servi (Lauro, 28.11.2026 : « je ne veux
     plus jamais voir ce genre d'erreur », après une reconstruction de 4 h choisie seule par la routine)."""
@@ -972,7 +1036,16 @@ def main() -> int:
         action="store_true",
         help="le plan du passage seul (mode, durée prévue, documents qui changent par nature), sans rien écrire",
     )
+    ap.add_argument(
+        "--aligner-releve",
+        action="store_true",
+        help="le relevé rejoint les synthèses que le cerveau tient déjà à l'identique (rien n'est écrit au cerveau) ; "
+        "avec --compter : le compte seul, relevé inchangé",
+    )
     a = ap.parse_args()
+    if a.aligner_releve:
+        print(json.dumps(aligner_releve(a.graphe, ecrire=not a.compter), ensure_ascii=False))
+        return 0
     if not BINAIRE.exists() or not PYTHON_CLIENT.exists():
         print(f"  CortexDB absent : {BINAIRE} et {PYTHON_CLIENT} (CHANTIER_PILOTE_CORTEXDB.md)", file=sys.stderr)
         return 2

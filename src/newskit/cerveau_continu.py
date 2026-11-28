@@ -36,7 +36,7 @@ from newskit import lecture_cortexdb as lc
 from newskit import puits_cortexdb as pc
 from newskit import serveur_cortexdb as sc
 
-EN_COURS = "en cours"  # au relevé, à la place d'une empreinte : l'écriture du document a commencé
+EN_COURS = pc.EN_COURS  # au relevé, à la place d'une empreinte : l'écriture du document a commencé
 LOT_MAX = 500  # événements traités par passage ; le reste attend le suivant
 CONSTRUCTION = "une construction du cerveau est en cours"
 
@@ -54,19 +54,8 @@ def lire_releve(graphe: str) -> dict[str, str]:
 
 
 def noter(p: Path, ident: str, empreinte: str | None) -> None:
-    """Écrit au relevé l'empreinte d'un document, la marque « en cours » avant son écriture, ou le retire (None).
-    L'écriture est atomique : le relevé n'est jamais lu à moitié écrit."""
-    try:
-        d = json.loads(p.read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        d = {}
-    if empreinte is None:
-        d.pop(ident, None)
-    else:
-        d[ident] = empreinte
-    tmp = p.with_name(p.name + ".tmp")
-    tmp.write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
-    os.replace(tmp, p)
+    """Écrit au relevé l'empreinte d'un document, la marque « en cours » avant son écriture, ou le retire (None)."""
+    pc.noter_au_releve(p, ident, empreinte)
 
 
 def du_jour(graphe: str) -> Path:

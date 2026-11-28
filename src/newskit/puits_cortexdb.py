@@ -19,6 +19,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import re
 import sys
 import time
@@ -1209,6 +1210,25 @@ def empreintes_precedentes(v: dict) -> set[str]:
     }
 
 
+EN_COURS = "en cours"  # au relevé, à la place d'une empreinte : l'écriture du document a commencé
+
+
+def noter_au_releve(p: Path, ident: str, valeur: str | None) -> None:
+    """Écrit au relevé l'empreinte d'un document, la marque « en cours » avant son écriture, ou le retire (None).
+    L'écriture est atomique : le relevé n'est jamais lu à moitié écrit."""
+    try:
+        d = json.loads(p.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        d = {}
+    if valeur is None:
+        d.pop(ident, None)
+    else:
+        d[ident] = valeur
+    tmp = p.with_name(p.name + ".tmp")
+    tmp.write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp, p)
+
+
 class EnPlace:
     """Le versement en place (B15, mainteneur, 2 novembre 2026) : avec les empreintes du cerveau précédent, un versement
     inchangé ne s'écrit pas, un versement changé remplace l'ancien (`delete_document_graph` puis versement), un document
@@ -1217,10 +1237,13 @@ class EnPlace:
     la même façon sans rien écrire ni appeler : le compte d'un passage en place, avant de choisir de le faire. Un
     versement dont le relevé porte l'empreinte d'une forme précédente (`FORMES_PRECEDENTES`) est migré : le relevé du
     passage prend son empreinte du jour, le cerveau n'est pas écrit. Un document ne s'écrit que si ses sources et son
-    contenu fabriqué ont changé tous les deux (`juger`)."""
+    contenu fabriqué ont changé tous les deux (`juger`). `noter(ident, valeur)` : le relevé du cerveau servi, suivi à
+    chaque écriture (marque « en cours » avant, empreinte après, None au retrait) : un passage interrompu dans le
+    cerveau servi laisse un relevé juste, et le suivant reprend où il était."""
 
-    def __init__(self, client, avant: dict[str, str] | None, bilan: dict, compter: bool = False):
+    def __init__(self, client, avant: dict[str, str] | None, bilan: dict, compter: bool = False, noter=None):
         self.client, self.avant, self.bilan, self.apres, self.compter = client, avant, bilan, {}, compter
+        self.noter = None if compter else noter
         for k in ("inchanges", "migres", "remplaces", "ajoutes", "retires"):
             bilan.setdefault(k, 0)
 
@@ -1247,9 +1270,16 @@ class EnPlace:
             self.classer(classe, nature)
             return None
         self.classer(classe, nature)
-        if classe == "remplaces" and not self.compter:
+        if self.compter:
+            return None
+        if self.noter:
+            self.noter(ident, EN_COURS)
+        if classe == "remplaces":
             self.appel("delete_document_graph", document_id=ident)
-        return None if self.compter else verser(self.client, v, vus)
+        compteurs = verser(self.client, v, vus)
+        if self.noter:
+            self.noter(ident, self.apres[ident])
+        return compteurs
 
     def juger(self, v: dict) -> tuple[str, str]:
         """La classe du versement et l'empreinte à laisser au relevé (`juger`) ; sans relevé précédent, tout s'ajoute."""
@@ -1258,9 +1288,17 @@ class EnPlace:
     def retirer(self, ident: str) -> None:
         """Retire un document du cerveau : son graphe (morceaux, entités devenues orphelines), puis sa connaissance."""
         self.bilan["retires"] += 1
-        if not self.compter:
+        if self.compter:
+            return
+        try:
             self.appel("delete_document_graph", document_id=ident)
             self.appel("knowledge_delete", knowledge_id=ident)
+        except Exception as e:  # noqa: BLE001 — grpc.RpcError, sans importer grpc ici
+            # Un retrait rejoué après un passage interrompu dans le cerveau servi : le document l'a déjà quitté.
+            if not (self.noter and "NOT_FOUND" in str(e)):
+                raise
+        if self.noter:
+            self.noter(ident, None)
 
     def retirer_absents(self) -> None:
         for ident in sorted(set(self.avant or {}) - set(self.apres)):
@@ -1288,6 +1326,12 @@ def main() -> int:
     ap.add_argument("--empreintes-avant", type=Path, help="empreintes du cerveau précédent : versement en place (B15)")
     ap.add_argument("--empreintes-apres", type=Path, help="où écrire les empreintes de ce passage")
     ap.add_argument(
+        "--releve",
+        type=Path,
+        help="le relevé du cerveau servi, suivi à chaque écriture et complété à la fin : le passage écrit dans le "
+        "cerveau que le serveur tient ouvert, sans copie",
+    )
+    ap.add_argument(
         "--compter",
         action="store_true",
         help="avec --empreintes-avant : compter ce qu'un passage en place remplacerait, ajouterait et retirerait, "
@@ -1298,6 +1342,8 @@ def main() -> int:
         ap.error("--compter demande --empreintes-avant")
     if not args.compter and not args.jeton:
         ap.error("--jeton est requis pour verser")
+    if args.releve and not args.empreintes_avant:
+        ap.error("--releve demande --empreintes-avant")
     if args.empreintes_avant and args.limite:
         ap.error("--empreintes-avant et --limite : un versement en place partiel retirerait le reste")
     base = cfg.chemins_du_graphe(args.graphe)["base"]
@@ -1361,7 +1407,8 @@ def main() -> int:
         connexion = CortexClient.connect(args.adresse, token=args.jeton)
     with connexion as client:
         avant = json.loads(args.empreintes_avant.read_text(encoding="utf-8")) if args.empreintes_avant else None
-        ep = EnPlace(client, avant, bilan, compter=args.compter)
+        suivre = (lambda ident, valeur: noter_au_releve(args.releve, ident, valeur)) if args.releve else None
+        ep = EnPlace(client, avant, bilan, compter=args.compter, noter=suivre)
 
         def versement(v: dict, nature: str = "fiche") -> dict:
             return ep.verser({**v, "nature": nature}, vus) or {}
@@ -1423,8 +1470,11 @@ def main() -> int:
             ep.retirer_absents()
             if not args.compter:  # après les versements et les retraits : une entité à fondre a son nœud
                 bilan.update(fondre_alias(ep.appel, groupes_d_alias(table, noms)))
-            if args.empreintes_apres and not args.compter:
-                args.empreintes_apres.write_text(json.dumps(ep.apres, ensure_ascii=False), encoding="utf-8")
+            for sortie in (args.empreintes_apres, args.releve):
+                if sortie and not args.compter:
+                    tmp = sortie.with_name(sortie.name + ".tmp")
+                    tmp.write_text(json.dumps(ep.apres, ensure_ascii=False), encoding="utf-8")
+                    os.replace(tmp, sortie)
     if preparee is not None:
         bilan.update({f"couche1_{k}": n for k, n in preparee.ecartes.items()})
         if not args.limite:  # une couche 1 sans document : sa fiche n'est pas au cerveau

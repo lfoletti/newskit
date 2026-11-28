@@ -42,6 +42,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 from newskit.commun import CODE, RACINE  # noqa: E402 — deux racines, le code et les données (N1)
 
@@ -72,6 +73,10 @@ S_FIXE_COMPLET = 320.0
 #   reconstruction, quelle que soit la taille du cerveau.
 S_PAR_ECRIT_EN_PLACE = 2.3
 S_PAR_DOCUMENT_EN_PLACE = 0.048
+# - Dans le cerveau servi (28.11.2026), sans copie ni ouverture de serveur : il reste la fabrication des documents, au
+#   comptage puis au passage. Mesuré le 28.11.2026 : 23 284 documents comptés en 150 s environ, soit 0,013 s pour les
+#   deux. Le passage du 27.11 sur copie (1 145 s pour 21 écritures) en passait 552 à ouvrir deux fois le serveur.
+S_PAR_DOCUMENT_SERVI = 0.013
 # - Un effacement : un remplacement est un appel à delete_document_graph, un retrait deux (avec knowledge_delete).
 #   Avant CortexDB v2.154.0, chacun lit tout le graphe : 4,0 s (14.11.2026, 972 appels). Depuis, des index de
 #   provenance (liliang-cn/cortexdb#190) : 0,19 s au pire mesuré (copie du même graphe, 16.11.2026).
@@ -113,12 +118,15 @@ def mode_du_passage(
     return ("complet", raison) if raison else ("en_place", "")
 
 
-def couts(mesures: dict, version: tuple[int, ...]) -> dict:
-    """Les coûts d'un passage pour ce graphe : ceux que ses passages précédents ont mesurés, sinon ceux de départ."""
+def couts(mesures: dict, version: tuple[int, ...], servi: bool = False) -> dict:
+    """Les coûts d'un passage pour ce graphe : ceux que ses passages précédents ont mesurés, sinon ceux de départ.
+    `servi` : le passage écrit dans le cerveau servi, un document relu n'y coûte que sa fabrication."""
     return {
         "s_par_document": mesures.get("s_par_document", S_PAR_DOCUMENT),
         "s_par_ecrit_en_place": mesures.get("s_par_ecrit_en_place", S_PAR_ECRIT_EN_PLACE),
-        "s_par_document_en_place": mesures.get("s_par_document_en_place", S_PAR_DOCUMENT_EN_PLACE),
+        "s_par_document_en_place": mesures.get("s_par_document_servi", S_PAR_DOCUMENT_SERVI)
+        if servi
+        else mesures.get("s_par_document_en_place", S_PAR_DOCUMENT_EN_PLACE),
         "s_par_effacement": S_PAR_EFFACEMENT_INDEXES if version >= INDEX_PROVENANCE_DES else S_PAR_EFFACEMENT,
     }
 
@@ -127,9 +135,9 @@ def _documents(compte: dict) -> int:
     return sum(compte.get(k, 0) for k in ("inchanges", "migres", "remplaces", "ajoutes"))
 
 
-def plan_du_passage(compte: dict, mesures: dict, version: tuple[int, ...]) -> dict:
+def plan_du_passage(compte: dict, mesures: dict, version: tuple[int, ...], servi: bool = False) -> dict:
     """La durée prévue des deux voies, d'après le compte du passage en place (`puits_cortexdb --compter`)."""
-    c = couts(mesures, version)
+    c = couts(mesures, version, servi)
     documents = _documents(compte)
     remplaces = compte.get("remplaces", 0)
     ecrits = remplaces + compte.get("ajoutes", 0)
@@ -189,22 +197,24 @@ def ecart_au_plan(prevu: float | None, fait: float) -> float | None:
     return round(fait / prevu - 1, 2) if prevu else None
 
 
-def mesures_apres(mesures: dict, mode: str, compte: dict, duree: float, version: tuple[int, ...]) -> dict:
+def mesures_apres(
+    mesures: dict, mode: str, compte: dict, duree: float, version: tuple[int, ...], servi: bool = False
+) -> dict:
     """Les coûts du graphe après ce passage : une reconstruction mesure le coût d'un document ; un passage en place
     mesure le coût d'un document écrit quand il en écrit assez, sinon celui d'un document relu."""
     m = dict(mesures)
-    c = couts(m, version)
+    c = couts(m, version, servi)
     if mode == "complet":
         if _documents(compte):
             m["s_par_document"] = round(max(0.0, duree - S_FIXE_COMPLET) / _documents(compte), 3)
         return m
-    plan = plan_du_passage(compte, m, version)
+    plan = plan_du_passage(compte, m, version, servi)
     reste = duree - plan["effacements"] * c["s_par_effacement"]
     relus = plan["documents"] * c["s_par_document_en_place"]
     if plan["ecrits"] >= ECRITS_POUR_MESURER:
         m["s_par_ecrit_en_place"] = round(max(0.0, reste - relus) / plan["ecrits"], 3)
     elif plan["documents"]:
-        m["s_par_document_en_place"] = round(
+        m["s_par_document_servi" if servi else "s_par_document_en_place"] = round(
             max(0.0, reste - plan["ecrits"] * c["s_par_ecrit_en_place"]) / plan["documents"], 4
         )
     return m
@@ -789,6 +799,18 @@ def aligner_releve(graphe: str, ecrire: bool = True) -> dict:
     return bilan
 
 
+def ecriture_servie(graphe: str) -> tuple[str, str] | None:
+    """(adresse, clé d'écriture) du serveur qui tient ouvert le cerveau d'un graphe continu, sinon rien. Avec elle, le
+    passage de la nuit écrit dans le cerveau servi, comme le passage continu (Lauro, 28.11.2026, voie 2 : un seul
+    écrivain) : ni copie, ni ouverture d'un second serveur, ni publication."""
+    from newskit import config_sources as cfg  # noqa: PLC0415
+    from newskit import lecture_cortexdb as lc  # noqa: PLC0415
+
+    if not (cfg.cerveau_continu(graphe) and servi(graphe)):
+        return None
+    return lc.lire_adresse_ecriture(lc.fichier_adresse(graphe))
+
+
 class PassageRefuse(SystemExit):
     """Un passage que le plafond refuse avant d'écrire : l'ancien cerveau reste servi (Lauro, 28.11.2026 : « je ne veux
     plus jamais voir ce genre d'erreur », après une reconstruction de 4 h choisie seule par la routine)."""
@@ -858,6 +880,7 @@ def _construire(
             raise SystemExit("  en place impossible : la couche 1 a changé")
         mode, raison = "complet", "la couche 1 a changé"
     possible = mode  # en place, ou complet sans recours
+    ecriture = ecriture_servie(graphe) if mode == "en_place" else None
     t0 = time.time()
     mesures = precedent.get("mesures") or {}
     plan = plan_complet(precedent, mesures, version) if mode == "complet" else {}
@@ -869,7 +892,7 @@ def _construire(
         r = lancer_client([*puits, *options, "--empreintes-avant", str(p_emp), "--compter"])
         if r.returncode:
             raise RuntimeError(f"comptage : {(r.stdout + r.stderr)[-800:]}")
-        plan = plan_du_passage(json.loads(r.stdout.strip().splitlines()[-1]), mesures, version)
+        plan = plan_du_passage(json.loads(r.stdout.strip().splitlines()[-1]), mesures, version, bool(ecriture))
         # Sous un plafond (la nuit), le plan ne choisit jamais seul la reconstruction, même prévue plus courte : le
         # passage reste en place, et c'est sa durée prévue que le plafond juge (témoin du 28.11.2026 : un petit graphe
         # refusé pour 320 s contre 478 s).
@@ -890,6 +913,10 @@ def _construire(
         return {"graphe": graphe, "mode": mode, "raison": raison, "prevu_s": prevu, "refus": refus, "plan": plan}
     if refus:
         raise PassageRefuse(refus)
+    if mode == "en_place" and ecriture:
+        return _dans_le_servi(
+            graphe, ecriture, [*puits, *options], p_emp, p_bilan, precedent, plan, prevu, mesures, raison, couche1, t0
+        )
     effacer(neuf)
     if mode == "en_place":
         cloner(cible, neuf)
@@ -1006,6 +1033,92 @@ def _construire(
     bilan["octets"] = cible.stat().st_size
     bilan["publie"] = True
     p_bilan.write_text(json.dumps(bilan, ensure_ascii=False, indent=1), encoding="utf-8")
+    return bilan
+
+
+def _dans_le_servi(
+    graphe: str,
+    ecriture: tuple[str, str],
+    puits: list[str],
+    p_emp: Path,
+    p_bilan: Path,
+    precedent: dict,
+    plan: dict,
+    prevu: int | None,
+    mesures: dict,
+    raison: str,
+    couche1: bool,
+    t0: float,
+) -> dict:
+    """Le passage de la nuit dans le cerveau servi : le puits écrit par la clé d'écriture du serveur vivant, le relevé
+    suit chaque écriture (`--releve`). Rien n'est copié, ouvert ni publié. Le contrôle des vecteurs se lit ensuite dans
+    le cerveau ; des morceaux à encoder se réparent par le même serveur. Le journal et l'historique ne s'élaguent pas
+    ici : le serveur tient la base ouverte."""
+    from newskit import config_sources as cfg  # noqa: PLC0415
+
+    adresse, jeton = ecriture
+    cible, version = chemin_cerveau(graphe), version_binaire()
+    r = lancer_client(
+        [*puits, "--adresse", adresse, "--jeton", jeton, "--empreintes-avant", str(p_emp), "--releve", str(p_emp)]
+    )
+    if r.returncode:
+        raise RuntimeError(f"versement dans le cerveau servi : {(r.stdout + r.stderr)[-800:]}")
+    versement = json.loads(r.stdout.strip().splitlines()[-1])
+    octets = 4 * int(precedent["dimension"]) + 4
+    fin, encodes = controle(cible, octets), 0
+    if fin["a_encoder"]:
+        vivant = SimpleNamespace(adresse=adresse, jeton=jeton)
+        encodes = reparer_jusqu_au_bout(
+            lambda: int(
+                appeler_outil(vivant, "vector_dimension_repair", {"dry_run": False, "batch_size": 64})
+                .get("repair", {})
+                .get("reembedded")
+                or 0
+            ),
+            lambda: controle(cible, octets)["a_encoder"],
+        )
+        fin = controle(cible, octets)
+    bilan = {
+        "graphe": graphe,
+        "quand": time.strftime("%Y-%m-%d %H:%M:%S"),
+        "mode": "en_place",
+        "ecrit_dans": "cerveau servi",
+        "raison": raison,
+        "version": ".".join(map(str, version)),
+        "couche1": bool(couche1 or engage_couche1(graphe)),
+        "encodeur": precedent.get("encodeur"),
+        "dimension": precedent.get("dimension"),
+        "lots": versement.get("verses"),
+        "syntheses": versement.get("syntheses", 0),
+        **fin,
+        **comptes_du_versement(versement),
+        **({"forme_d_avant": versement["forme_d_avant"]} if versement.get("forme_d_avant") else {}),
+        "vecteurs_repris": 0,
+        "vecteurs_encodes": encodes,
+        "duree_s": round(time.time() - t0, 1),
+    }
+    bilan.update(
+        plan=plan,
+        prevu_s=prevu,
+        ecart_au_plan=ecart_au_plan(prevu, bilan["duree_s"]),
+        mesures=mesures_apres(mesures, "en_place", versement, bilan["duree_s"], version, servi=True),
+    )
+    if (bilan["ecart_au_plan"] or 0) > DEPASSEMENT:
+        print(
+            f"  {graphe} : contrôle : {bilan['duree_s']:.0f} s pour {prevu} s prévues "
+            f"(+{100 * bilan['ecart_au_plan']:.0f} %)",
+            file=sys.stderr,
+        )
+    if cfg.cerveau_continu(graphe):
+        bilan["remplaces_du_jour"], bilan["verses_du_jour"] = remplaces_du_jour(
+            graphe, json.loads(p_emp.read_text(encoding="utf-8"))
+        )
+    bilan["octets"] = cible.stat().st_size
+    bilan["publie"] = publiable(fin)
+    p_bilan.write_text(json.dumps(bilan, ensure_ascii=False, indent=1), encoding="utf-8")
+    if not publiable(fin):
+        print(json.dumps(bilan, ensure_ascii=False))
+        raise RuntimeError(f"cerveau servi incomplet après le passage : {fin}")
     return bilan
 
 

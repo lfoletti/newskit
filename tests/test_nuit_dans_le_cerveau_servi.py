@@ -115,6 +115,7 @@ def servi(poste, monkeypatch):  # noqa: F811
         return {"nodes": 5, "edges": 7, "triples": 0}
 
     monkeypatch.setattr(cc, "appeler_outil", outil)
+    monkeypatch.setattr(cc, "cles_tenues", lambda g: {"cles": 2})
     return poste
 
 
@@ -163,6 +164,7 @@ def test_l_historique_s_elague_par_le_serveur_vivant_et_le_bilan_le_dit(servi):
     assert (adresse, jeton, nom) == ("127.0.0.1:1", "cle", "vacuum_graph")
     assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", args["before"]) and "dry_run" not in args
     assert bilan["historique_elague"] == 12 and bilan["sans_lecture"] == 8
+    assert bilan["cles"] == {"cles": 2}
     assert set(bilan["phases"]) == {"comptage_s", "versement_s", "controle_s", "entretien_s"}
 
 
@@ -195,3 +197,10 @@ def test_seul_un_graphe_continu_au_serveur_vivant_donne_une_cle_d_ecriture(monke
     assert cc.ecriture_servie("g") is None
     etat.vivant, etat.continu = True, False
     assert cc.ecriture_servie("g") is None
+
+
+def test_des_cles_non_tenues_ne_defont_pas_le_passage(monkeypatch, capsys):
+    from newskit import graphe_cerveau
+
+    monkeypatch.setattr(graphe_cerveau, "tenir_les_cles", lambda g: (_ for _ in ()).throw(OSError("disque plein")))
+    assert cc.cles_tenues("g") is None and "clés des tables non tenues" in capsys.readouterr().err

@@ -132,7 +132,7 @@ def separer_homonymes(G: nx.Graph, cedees: list[tuple[str, str, dict]] = ()) -> 
             G.add_edge(x, y, **{**e, "from_node_id": x, "to_node_id": y})
 
 
-def lire(chemin: Path) -> nx.Graph:
+def lire(chemin: Path, cles: dict[str, str] | None = None) -> nx.Graph:
     """Le graphe du cerveau `chemin`, sous ses noms. Une fiche reçoit l'en-tête de son document (`date`,
     `plateforme`, `statut`, `version`…, `puits_cortexdb.ENTETE_VERSEE`), que le versement range dans le document ;
     ce que l'entité porte déjà l'emporte. Une notion dont le nom est un reste de navigation (« Share »…) reste dehors."""
@@ -176,6 +176,9 @@ def lire(chemin: Path) -> nx.Graph:
         if d["node_type"] in FICHES:
             for k, v in en_tetes.get(str(d.get("_source") or ""), {}).items():
                 d.setdefault(k, v)
+    for n, cle in (cles or {}).items():  # la clé stable l'emporte sur l'identifiant du dernier lot écrit
+        if n in G:
+            G.nodes[n]["newskit_id"] = cle
     separer_homonymes(G, cedees)
     fondre_par_identifiant(G)
     return G
@@ -273,6 +276,97 @@ def annoter(G: nx.Graph, graphe: str) -> nx.Graph:
     return G
 
 
+def fichier_des_cles(graphe: str) -> Path:
+    from newskit import config_sources as cfg  # noqa: PLC0415
+
+    return Path(cfg.chemins_du_graphe(graphe)["base"]) / "cles.json"
+
+
+def lire_cles(graphe: str) -> dict[str, str]:
+    """Entité → la clé sous laquelle les tables du graphe la rangent (`tenir_les_cles`) ; vide sans fichier."""
+    try:
+        return json.loads(fichier_des_cles(graphe).read_text(encoding="utf-8")).get("cles") or {}
+    except (OSError, ValueError):
+        return {}
+
+
+def cles_des_tables(base: Path, candidates: set[str]) -> dict[str, int]:
+    """Par ancien identifiant, le nombre de tables du graphe qui rangent quelque chose sous lui : chaque fichier JSON
+    du dossier du graphe et de `synthese/`, chaque dictionnaire de premier niveau. Une table qui ne se lit pas ne
+    compte pas."""
+    usage: dict[str, int] = {}
+    for f in sorted([*base.glob("*.json"), *(base / "synthese").glob("*.json")]):
+        if f.name == "cles.json" or f.stat().st_size > 60_000_000:
+            continue
+        try:
+            d = json.loads(f.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        for table in d.values() if isinstance(d, dict) else []:
+            if isinstance(table, dict):
+                for k in candidates.intersection(table):
+                    usage[k] = usage.get(k, 0) + 1
+    return usage
+
+
+def choisir_les_cles(
+    du_jour: dict[str, str], noms: dict[str, list[str]], usage: dict[str, int], deja: dict[str, str]
+) -> dict[str, str]:
+    """Pur. La clé stable de chaque entité que plusieurs anciens identifiants nomment. Le cerveau nomme une entité par
+    son nom et lui laisse l'identifiant du dernier lot écrit : d'un passage à l'autre il change, et les tables rangées
+    sous l'ancien (synthèses, traductions, numéros) perdent leur entité (28.11.2026, en un jour : 175 synthèses, 3 984
+    traductions, 1 721 numéros). `du_jour` : entité → identifiant porté au cerveau ; `noms` : ancien identifiant → noms
+    versés (témoins de fichiers). Une clé déjà choisie (`deja`) ne change plus. Sinon la clé la plus employée par les
+    tables, à égalité celle du jour, puis la première. Une entité qu'un seul identifiant nomme n'entre pas."""
+    from newskit.puits_cortexdb import identifiant_d_entite  # noqa: PLC0415
+
+    candidats: dict[str, set[str]] = {}
+    for ancien, liste in noms.items():
+        for nom in liste:
+            candidats.setdefault(identifiant_d_entite(nom), set()).add(ancien)
+    cles = {n: c for n, c in deja.items() if n in du_jour}
+    for n, jour in du_jour.items():
+        tous = candidats.get(n, set()) | ({jour} if jour else set())
+        if n not in cles and len(tous) > 1:
+            cles[n] = min(tous, key=lambda k: (-usage.get(k, 0), k != jour, k))
+    return cles
+
+
+def tenir_les_cles(graphe: str) -> dict:
+    """Écrit la table des clés stables du graphe (`cles.json`) d'après son cerveau, les témoins de fichiers et ses
+    tables ; rend le compte. Lancé après le passage de la nuit : les lecteurs du lendemain lisent chaque entité sous
+    la même clé que la veille."""
+    with _ouvrir(cc.chemin_cerveau(graphe)) as c:
+        du_jour = {
+            i: str(json.loads(p or "{}").get("newskit_id") or "")
+            for i, p in c.execute(
+                "select id, properties from graph_nodes where id >= 'entity:' and id < 'entity;' "
+                "and retracted_at is null and valid_to is null"
+            )
+        }
+    noms: dict[str, list[str]] = {}
+    try:
+        fiches = json.loads((cc.DOSSIER / f"{graphe}.temoins.json").read_text(encoding="utf-8")).get("fiches") or {}
+    except (OSError, ValueError):
+        fiches = {}
+    for t in fiches.values():
+        for ancien, liste in (t.get("noms") or {}).items():
+            noms.setdefault(ancien, []).extend(x for x in liste if x not in noms.get(ancien, []))
+    deja = lire_cles(graphe)
+    base = fichier_des_cles(graphe).parent
+    cles = choisir_les_cles(du_jour, noms, cles_des_tables(base, {*noms, *du_jour.values()}), deja)
+    if cles != deja:
+        tmp = fichier_des_cles(graphe).with_name("cles.json.tmp")
+        tmp.write_text(json.dumps({"cles": cles}, ensure_ascii=False, sort_keys=True), encoding="utf-8")
+        tmp.replace(fichier_des_cles(graphe))
+    return {
+        "entites": len(du_jour),
+        "cles": len(cles),
+        "neuves": len(set(cles) - set(deja)),
+        "autres_que_du_jour": sum(1 for n, c in cles.items() if du_jour.get(n) != c),
+    }
+
+
 def charger(graphe: str) -> nx.Graph:
-    """Le graphe du graphe `graphe`, lu dans son cerveau et annoté (`annoter`)."""
-    return annoter(lire(cc.chemin_cerveau(graphe)), graphe)
+    """Le graphe du graphe `graphe`, lu dans son cerveau sous ses clés stables (`lire_cles`) et annoté (`annoter`)."""
+    return annoter(lire(cc.chemin_cerveau(graphe), lire_cles(graphe)), graphe)

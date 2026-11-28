@@ -634,6 +634,18 @@ def elaguer_historique_servi(vivant) -> int | None:
     return sum(int(r.get(k) or 0) for k in ("nodes", "edges", "triples"))
 
 
+def cles_tenues(graphe: str) -> dict | None:
+    """Les clés stables des tables, tenues après le passage (`graphe_cerveau.tenir_les_cles`) ; None et une ligne
+    d'erreur si elles ne s'écrivent pas : l'entretien ne défait pas un passage écrit."""
+    from newskit import graphe_cerveau  # noqa: PLC0415
+
+    try:
+        return graphe_cerveau.tenir_les_cles(graphe)
+    except Exception as e:  # noqa: BLE001
+        print(f"  clés des tables non tenues : {type(e).__name__} {str(e)[:300]}", file=sys.stderr)
+        return None
+
+
 def effacer(cerveau: Path) -> None:
     for suffixe in ("", "-wal", "-shm"):
         Path(str(cerveau) + suffixe).unlink(missing_ok=True)
@@ -1125,6 +1137,7 @@ def _dans_le_servi(
     passage_s = bilan["duree_s"]  # le plan et la mesure du passage ne comptent pas l'entretien qui suit
     phases["controle_s"], t = round(time.time() - t, 1), time.time()
     bilan["historique_elague"] = elaguer_historique_servi(vivant)
+    bilan["cles"] = cles_tenues(graphe)
     phases["entretien_s"] = round(time.time() - t, 1)
     bilan["duree_s"] = round(time.time() - t0, 1)
     bilan.update(
@@ -1182,6 +1195,11 @@ def main() -> int:
         help="le plan du passage seul (mode, durée prévue, documents qui changent par nature), sans rien écrire",
     )
     ap.add_argument(
+        "--tenir-les-cles",
+        action="store_true",
+        help="écrire les clés stables des tables du graphe (cles.json), sans toucher au cerveau",
+    )
+    ap.add_argument(
         "--aligner-releve",
         action="store_true",
         help="le relevé rejoint les synthèses que le cerveau tient déjà à l'identique (rien n'est écrit au cerveau) ; "
@@ -1190,6 +1208,11 @@ def main() -> int:
     a = ap.parse_args()
     if a.aligner_releve:
         print(json.dumps(aligner_releve(a.graphe, ecrire=not a.compter), ensure_ascii=False))
+        return 0
+    if a.tenir_les_cles:
+        from newskit import graphe_cerveau  # noqa: PLC0415
+
+        print(json.dumps(graphe_cerveau.tenir_les_cles(a.graphe), ensure_ascii=False))
         return 0
     if not BINAIRE.exists() or not PYTHON_CLIENT.exists():
         print(f"  CortexDB absent : {BINAIRE} et {PYTHON_CLIENT} (CHANTIER_PILOTE_CORTEXDB.md)", file=sys.stderr)

@@ -950,6 +950,39 @@ def reancrer(G, etat: dict, graphe: str) -> int:
     return changees
 
 
+def suivre_les_cles(G, notions: dict, parties: list[str]) -> int:
+    """Une synthèse dont la clé a quitté le graphe mais dont la notion y vit sous une autre clé la suit, au lieu d'être
+    retirée puis repayée. Le cerveau nomme une entité par son nom : deux anciens identifiants de même nom ne font qu'une
+    entité, qui garde l'identifiant du dernier lot écrit (parité de K3, 28.11.2026 : 146 synthèses retirées la première
+    nuit, 30 rédigées de nouveau sous l'autre clé). La notion se retrouve par son libellé parmi les noms de l'entité
+    (`name`, `name_fr`, `aliases`), titres exclus ; un libellé que deux entités portent ne désigne personne. Une clé qui
+    a déjà sa synthèse la garde. Rend le nombre de synthèses déplacées ; les autres restent dans `parties`."""
+    from newskit import graphe_cerveau as gc  # noqa: PLC0415
+
+    if not parties:
+        return 0
+    par_nom: dict[str, set[str]] = {}
+    for n, d in G.nodes(data=True):
+        if d.get("node_type") in gc.TITRES:
+            continue
+        autres = d.get("aliases") or []
+        if isinstance(autres, str):
+            try:
+                autres = json.loads(autres)
+            except ValueError:
+                autres = []
+        for nom in (d.get("name"), d.get("name_fr"), *autres):
+            if nom:
+                par_nom.setdefault(str(nom).casefold(), set()).add(n)
+    reprises = 0
+    for n in parties:
+        cibles = par_nom.get(str(notions[n].get("label") or "").casefold(), set())
+        if len(cibles) == 1 and (cle := next(iter(cibles))) not in notions:
+            notions[cle] = notions.pop(n)
+            reprises += 1
+    return reprises
+
+
 def mettre_a_jour(
     graphe: str, plafond: int, modele: str, sans_themes: bool = False, seulement: str | None = None
 ) -> int:
@@ -972,8 +1005,13 @@ def mettre_a_jour(
             flush=True,
         )
     parties = [n for n in notions if n not in G]
+    reprises = suivre_les_cles(G, notions, parties)
+    if reprises:
+        print(
+            f"  {graphe} : {reprises} synthèse(s) gardée(s) sous la clé que leur notion porte aujourd'hui", flush=True
+        )
     for n in parties:
-        del notions[n]
+        notions.pop(n, None)
     perimees = []
     for n, v in notions.items():
         pr = preuves_de(G, n, graphe)

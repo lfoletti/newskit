@@ -39,7 +39,14 @@ def test_compter_classe_chaque_versement_sans_parler_au_serveur():
     ep = pc.EnPlace(SansServeur(), avant, bilan, compter=True)
     assert [ep.verser(v, {}) for v in (garde, change, neuf)] == [None, None, None]
     ep.retirer_absents()
-    assert bilan == {"inchanges": 1, "migres": 0, "remplaces": 1, "ajoutes": 1, "retires": 1}
+    assert {k: n for k, n in bilan.items() if k != "par_nature"} == {
+        "inchanges": 1,
+        "migres": 0,
+        "remplaces": 1,
+        "ajoutes": 1,
+        "retires": 1,
+    }
+    assert bilan["par_nature"] == {"fiche": {"inchanges": 1, "remplaces": 1, "ajoutes": 1}}
 
 
 def _main(monkeypatch, *args: str) -> None:

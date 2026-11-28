@@ -1140,24 +1140,32 @@ class EnPlace:
     def appel(self, nom: str, **args) -> dict:
         return appeler_outil(self.client, nom, args)
 
+    def classer(self, classe: str, nature: str) -> None:
+        """Compte le versement dans sa classe, au total et par nature de document (fiche, synthèse, vue) : le bilan
+        d'un passage dit ce qui change, pas seulement combien (Lauro, 28.11.2026)."""
+        self.bilan[classe] += 1
+        par = self.bilan.setdefault("par_nature", {}).setdefault(nature, {})
+        par[classe] = par.get(classe, 0) + 1
+
     def verser(self, v: dict, vus: dict[str, str]) -> dict | None:
-        """Verse `v` si besoin ; rend les compteurs de `verser`, ou None pour un versement inchangé."""
-        ident, h = v["document"]["document_id"], empreinte(v)
+        """Verse `v` si besoin ; rend les compteurs de `verser`, ou None pour un versement inchangé. La nature du
+        document (`v["nature"]`, hors empreinte ; une fiche par défaut) range le compte."""
+        ident, h, nature = v["document"]["document_id"], empreinte(v), v.get("nature", "fiche")
         self.apres[ident] = h
         if self.avant is not None and self.avant.get(ident) == h:
             inscrire(vus, ident, v["origine"])
-            self.bilan["inchanges"] += 1
+            self.classer("inchanges", nature)
             return None
         if self.avant is not None and self.avant.get(ident) in empreintes_precedentes(v):
             inscrire(vus, ident, v["origine"])
-            self.bilan["migres"] += 1
+            self.classer("migres", nature)
             return None
         if self.avant is not None and ident in self.avant:
-            self.bilan["remplaces"] += 1
+            self.classer("remplaces", nature)
             if not self.compter:
                 self.appel("delete_document_graph", document_id=ident)
         else:
-            self.bilan["ajoutes"] += 1
+            self.classer("ajoutes", nature)
         return None if self.compter else verser(self.client, v, vus)
 
     def retirer(self, ident: str) -> None:
@@ -1268,8 +1276,8 @@ def main() -> int:
         avant = json.loads(args.empreintes_avant.read_text(encoding="utf-8")) if args.empreintes_avant else None
         ep = EnPlace(client, avant, bilan, compter=args.compter)
 
-        def versement(v: dict) -> dict:
-            return ep.verser(v, vus) or {}
+        def versement(v: dict, nature: str = "fiche") -> dict:
+            return ep.verser({**v, "nature": nature}, vus) or {}
 
         for k, p in enumerate(lots, 1):
             bilan["lots"] += 1
@@ -1317,12 +1325,12 @@ def main() -> int:
                 v = synthese_vers_cortexdb(cid, notion, relayee)
                 if v:
                     noms.setdefault(cid, set()).add(v["entites"][0]["name"])
-                    versement(v)
+                    versement(v, "synthese")
                     bilan["syntheses"] += 1
         if args.vues:
             vues = vues_a_verser(args.vues)
             for v in vues:
-                versement(v)
+                versement(v, "vue")
             bilan["vues"] = len(vues)
         if not args.limite:
             ep.retirer_absents()

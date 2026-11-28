@@ -49,3 +49,22 @@ def test_la_nuit_passe_son_plafond_et_signale_le_refus(monkeypatch):
     rh.cerveau_cortexdb(j, "g", "")
     assert vus["args"][-2:] == ["--plafond", str(rh.PLAFOND_CERVEAU_S)]
     assert signaux and "refusé avant d'écrire" in signaux[0]
+
+
+def test_le_compte_dit_ce_qui_change_par_nature_de_document():
+    from newskit import puits_cortexdb as pc
+
+    def v(ident, texte):
+        return {"document": {"document_id": ident, "content": texte}, "entites": [], "relations": [], "origine": ident}
+
+    bilan: dict = {}
+    avant = {"a": pc.empreinte(v("a", "x")), "s": pc.empreinte(v("s", "ancienne"))}
+    ep = pc.EnPlace(None, avant, bilan, compter=True)
+    vus: dict = {}
+    ep.verser(v("a", "x"), vus)
+    ep.verser({**v("s", "réécrite"), "nature": "synthese"}, vus)
+    ep.verser({**v("n", "neuve"), "nature": "vue"}, vus)
+    assert bilan["par_nature"] == {"fiche": {"inchanges": 1}, "synthese": {"remplaces": 1}, "vue": {"ajoutes": 1}}
+    assert (bilan["inchanges"], bilan["remplaces"], bilan["ajoutes"]) == (1, 1, 1)
+    plan = cc.plan_du_passage(bilan, {}, (2, 160, 0))
+    assert plan["par_nature"]["synthese"] == {"remplaces": 1}

@@ -145,6 +145,7 @@ def plan_du_passage(compte: dict, mesures: dict, version: tuple[int, ...]) -> di
             + effacements * c["s_par_effacement"]
         ),
         "complet_s": round(S_FIXE_COMPLET + documents * c["s_par_document"]),
+        **({"par_nature": compte["par_nature"]} if compte.get("par_nature") else {}),
     }
 
 
@@ -753,6 +754,7 @@ def construire(
     couche1: bool = False,
     force: str | None = None,
     plafond: int | None = None,
+    compter: bool = False,
 ) -> dict:
     from newskit import config_sources as cfg  # noqa: PLC0415
 
@@ -766,11 +768,16 @@ def construire(
     if attendu:
         print(f"  {graphe} : {attendu} s d'attente d'un essai d'encodeur", file=sys.stderr)
     with verrou_du_cerveau(graphe):  # du clone à la publication ; un passage continu en cours finit d'abord
-        return _construire(graphe, reprendre_de, couche1, force, plafond)
+        return _construire(graphe, reprendre_de, couche1, force, plafond, **({"compter": True} if compter else {}))
 
 
 def _construire(
-    graphe: str, reprendre_de: list[Path] | None, couche1: bool, force: str | None, plafond: int | None = None
+    graphe: str,
+    reprendre_de: list[Path] | None,
+    couche1: bool,
+    force: str | None,
+    plafond: int | None = None,
+    compter: bool = False,
 ) -> dict:
     from newskit import config_sources as cfg  # noqa: PLC0415
 
@@ -811,6 +818,8 @@ def _construire(
     if alerte:
         print(f"  {graphe} : {alerte}", file=sys.stderr)
     refus = refus_du_plafond(graphe, mode, raison, force, prevu, plafond)
+    if compter:  # le plan seul : rien n'est écrit, ni au cerveau ni au relevé
+        return {"graphe": graphe, "mode": mode, "raison": raison, "prevu_s": prevu, "refus": refus, "plan": plan}
     if refus:
         raise PassageRefuse(refus)
     effacer(neuf)
@@ -955,15 +964,23 @@ def main() -> int:
         type=int,
         help="secondes : refuser avant d'écrire un passage prévu plus long, et toute reconstruction non demandée",
     )
+    ap.add_argument(
+        "--compter",
+        action="store_true",
+        help="le plan du passage seul (mode, durée prévue, documents qui changent par nature), sans rien écrire",
+    )
     a = ap.parse_args()
     if not BINAIRE.exists() or not PYTHON_CLIENT.exists():
         print(f"  CortexDB absent : {BINAIRE} et {PYTHON_CLIENT} (CHANTIER_PILOTE_CORTEXDB.md)", file=sys.stderr)
         return 2
     try:
-        b = construire(a.graphe, a.reprendre_de, a.couche1, a.force, a.plafond)
+        b = construire(a.graphe, a.reprendre_de, a.couche1, a.force, a.plafond, a.compter)
     except PassageRefuse as e:
         print(e.code, file=sys.stderr)
         return 3
+    if a.compter:
+        print(json.dumps(b, ensure_ascii=False, indent=1))
+        return 0
     print(
         f"  {a.graphe} ({b['mode']}) : {b['inchanges']} inchangés, {b['remplaces']} remplacés, {b['ajoutes']} ajoutés, "
         f"{b['retires']} retirés ; {b['lots']} lots, {b['syntheses']} synthèses, {b['lignes']} morceaux ; vecteurs repris "

@@ -396,3 +396,14 @@ def test_la_nature_d_un_noeud_entre_au_cerveau_et_un_lot_sans_nature_ne_change_p
     natures = {e["name"]: pc.chaines(e["metadata"]).get("nature") for e in avec["entites"]}
     assert natures == {"Un article": None, "Minimisation": "procedure", "Data minimization": None}
     assert pc.empreinte_fabriquee(avec) != pc.empreinte_fabriquee(sans)
+
+
+def test_le_mouvement_d_une_relation_entre_au_cerveau_et_une_relation_sans_lui_ne_change_pas(tmp_path):
+    """Ontologie du média : un `derives_from` dit son mouvement (extends, replaces…) et la référence d'origine."""
+    sans = pc.lot_vers_cortexdb(LOT, {}, "Corps.", tmp_path)
+    assert not {"movement", "citation"} & set(pc.chaines(sans["relations"][0]["metadata"]))
+    lot = {**LOT, "edges": [{**LOT["edges"][0], "movement": "extends", "citation": "Su et al. 2024"}]}
+    avec = pc.lot_vers_cortexdb(lot, {}, "Corps.", tmp_path)
+    meta = pc.chaines(avec["relations"][0]["metadata"])
+    assert (meta["movement"], meta["citation"]) == ("extends", "Su et al. 2024")
+    assert pc.empreinte_fabriquee(avec) != pc.empreinte_fabriquee(sans)

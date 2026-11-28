@@ -113,6 +113,10 @@ CHAMPS_ARETE = {
     "source_location": "métadonnée",
     "weight": "métadonnée",
     "contributor": "métadonnée",
+    "movement": "métadonnée : le mouvement d'un `derives_from` dans l'ontologie du média (extends, transfers, "
+    "replaces… ; graphe scientifique, 15.11.2026) ; absent d'un lot sans ontologie",
+    "citation": "métadonnée : la référence du travail d'origine d'un `derives_from` (« Su et al. 2024 »), pas un "
+    "texte cité",
     "evidence": "rattachement : choisit le morceau de la relation (`rattacher`) ; le texte cité n'est jamais versé "
     "(droits : notice d'une fiche réservée, extrait servi de 120 mots au plus)",
 }
@@ -406,7 +410,17 @@ def lot_vers_cortexdb(lot: dict, entete: dict, corps: str, racine: Path, canon: 
                     "_source": source,
                     "_producer": PRODUCTEUR,
                     "confidence": a.get("confidence"),
-                    **{k: a.get(k) for k in ("confidence_score", "weight", "contributor", "source_location")},
+                    **{
+                        k: a.get(k)
+                        for k in (
+                            "confidence_score",
+                            "weight",
+                            "contributor",
+                            "source_location",
+                            "movement",
+                            "citation",
+                        )
+                    },
                 },
                 **({"extrait": a["evidence"]} if a.get("evidence") else {}),
             }

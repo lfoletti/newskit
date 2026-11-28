@@ -68,3 +68,13 @@ def test_le_compte_dit_ce_qui_change_par_nature_de_document():
     assert (bilan["inchanges"], bilan["remplaces"], bilan["ajoutes"]) == (1, 1, 1)
     plan = cc.plan_du_passage(bilan, {}, (2, 160, 0))
     assert plan["par_nature"]["synthese"] == {"remplaces": 1}
+
+
+def test_sous_plafond_le_plan_ne_choisit_pas_seul_la_reconstruction():
+    import inspect
+
+    plan = {"en_place_s": 478, "complet_s": 320}
+    assert cc.mode_selon_le_plan("en_place", "", plan, None)[0] == "complet"  # hors plafond : la moins longue
+    assert cc.mode_selon_le_plan("en_place", "", plan, "en_place") == ("en_place", "")
+    assert '"en_place" if plafond is not None else force' in inspect.getsource(cc._construire)
+    assert cc.refus_du_plafond("g", "en_place", "", None, 478, 1800) == ""

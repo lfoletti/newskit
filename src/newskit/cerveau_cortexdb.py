@@ -805,7 +805,10 @@ def _construire(
         if r.returncode:
             raise RuntimeError(f"comptage : {(r.stdout + r.stderr)[-800:]}")
         plan = plan_du_passage(json.loads(r.stdout.strip().splitlines()[-1]), mesures, version)
-        mode, raison = mode_selon_le_plan(mode, raison, plan, force)
+        # Sous un plafond (la nuit), le plan ne choisit jamais seul la reconstruction, même prévue plus courte : le
+        # passage reste en place, et c'est sa durée prévue que le plafond juge (témoin du 28.11.2026 : un petit graphe
+        # refusé pour 320 s contre 478 s).
+        mode, raison = mode_selon_le_plan(mode, raison, plan, "en_place" if plafond is not None else force)
     mode, raison = mode_selon_place(mode, raison, possible, cible, place_libre(DOSSIER))
     prevu = plan.get("en_place_s" if mode == "en_place" else "complet_s")
     print(

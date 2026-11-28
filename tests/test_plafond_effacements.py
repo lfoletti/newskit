@@ -162,7 +162,7 @@ def test_hors_comptage_un_remplace_s_efface_avant_d_etre_verse_et_un_absent_se_r
     appels = []
     monkeypatch.setattr(pc.EnPlace, "appel", lambda self, nom, **a: appels.append((nom, a)) or {})
     monkeypatch.setattr(
-        pc, "verser", lambda client, v, vus: appels.append(("verser", v["document"]["document_id"])) or {}
+        pc, "verser", lambda client, v, vus, **_: appels.append(("verser", v["document"]["document_id"])) or {}
     )
     ep = pc.EnPlace(object(), {"change": "ancienne", "parti": "x"}, {})
     ep.verser(versement("change", "b"), {})

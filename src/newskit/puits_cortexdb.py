@@ -17,6 +17,7 @@ serveur ; le client gRPC ne s'importe qu'en elle (venv du pilote : cache/pilote_
 from __future__ import annotations
 
 import argparse
+import functools
 import hashlib
 import json
 import os
@@ -882,6 +883,8 @@ def synthese_vers_cortexdb(cid: str, notion: dict, relayee=None) -> dict | None:
     }
 
 
+# Gardé en mémoire : `morceau_de` pliait chaque morceau de la fiche pour chacune de ses entités (28.11.2026).
+@functools.lru_cache(maxsize=8192)
 def _plier(s: str) -> str:
     s = unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode().lower()
     return " " + re.sub(r"[^a-z0-9]+", " ", s).strip() + " "
@@ -917,22 +920,30 @@ def rattacher(v: dict, morceaux: list[tuple[str, str]]) -> None:
         r["chunk_ids"] = [m] if m else []
 
 
-def verser(client, v: dict, vus: dict[str, str] | None = None, seules: tuple[list, list] | None = None) -> dict:
+def verser(
+    client,
+    v: dict,
+    vus: dict[str, str] | None = None,
+    seules: tuple[list, list] | None = None,
+    morceaux_connus: list[str] | None = None,
+    retenir: dict | None = None,
+) -> dict:
     """Écrit un versement : le document, puis les entités et les relations, chacune rattachée à un morceau. `vus` :
     les identifiants déjà versés au passage ; une collision d'empreintes s'arrête avant toute écriture. `seules` :
     les clés des entités et des relations à écrire (`ecart`), quand le texte du document n'a pas changé : CortexDB
-    ne réécrit ni ne réencode un document reversé à l'identique, et garde le graphe qui lui est attaché."""
+    ne réécrit ni ne réencode un document reversé à l'identique, et garde le graphe qui lui est attaché.
+    `morceaux_connus` (avec `seules`) : les morceaux du document au cerveau, notés à son écriture ; le document ne se
+    reverse alors pas du tout. Un document venu d'une reconstruction porte la marque `_vectors: lexical`, que CortexDB
+    compare à celle de l'encodeur : reversé, il était réécrit en entier, texte égal (1,2 à 1,4 s, 28.11.2026).
+    `retenir` : reçoit sous "morceaux" les identifiants des morceaux du document."""
     if vus is not None:
         inscrire(vus, v["document"]["document_id"], v["origine"])
 
     def appel(nom: str, **args) -> dict:
         return appeler_outil(client, nom, args)
 
-    doc = v["document"]
-    d = appel("ingest_document", **doc)
-    morceaux = d.get("chunk_node_ids") or []
-    lus = {}
-    if v["entites"] or v["relations"]:  # sans rien à rattacher, les morceaux ne se relisent pas
+    def lire(morceaux: list[str]) -> dict[str, str]:
+        lus = {}
         for k in range(0, len(morceaux), MORCEAUX_PAR_LECTURE):
             paquet = morceaux[k : k + MORCEAUX_PAR_LECTURE]
             lus.update(
@@ -941,6 +952,23 @@ def verser(client, v: dict, vus: dict[str, str] | None = None, seules: tuple[lis
                     for c in appel("get_chunks", chunk_ids=paquet, disable_graph=True).get("chunks") or []
                 }
             )
+        return lus
+
+    doc = v["document"]
+    a_rattacher = bool(v["entites"] or v["relations"])  # sans rien à rattacher, les morceaux ne se relisent pas
+    morceaux, lus = None, {}
+    if seules is not None and morceaux_connus:
+        if not (seules[0] or seules[1]):  # rien à écrire : le document garde ses morceaux, rien n'est appelé
+            morceaux = morceaux_connus
+        else:
+            lus = lire(morceaux_connus)
+            if len(lus) == len(morceaux_connus):  # sinon le cerveau ne tient plus ces morceaux : le document se reverse
+                morceaux = morceaux_connus
+    if morceaux is None:
+        morceaux = appel("ingest_document", **doc).get("chunk_node_ids") or []
+        lus = lire(morceaux) if a_rattacher else {}
+    if retenir is not None:
+        retenir["morceaux"] = morceaux
     cles_r = [cle_de_relation(x) for x in v["relations"]]  # avant le rattachement, qui retire l'extrait
     rattacher(v, [(m, lus.get(m, "")) for m in morceaux])
     entites, relations = v["entites"], v["relations"]
@@ -1376,7 +1404,21 @@ class Parties:
         d = json.loads(l[0])
         return {"d": d["d"], "e": {k: list(x) for k, x in d["e"].items()}, "r": d["r"]}
 
-    def ecrire(self, ident: str, empreinte_du_releve: str, p: dict, garder: str | None = None) -> None:
+    def morceaux(self, ident: str, empreinte_du_releve: str | None) -> list[str] | None:
+        """Les identifiants des morceaux du document dans cet état, notés à son écriture ; None s'ils ne le sont pas."""
+        l = self.c.execute(
+            "SELECT j FROM parties WHERE ident = ? AND empreinte = ?", (ident, empreinte_du_releve or "")
+        ).fetchone()
+        return (json.loads(l[0]).get("m") or None) if l else None
+
+    def ecrire(
+        self,
+        ident: str,
+        empreinte_du_releve: str,
+        p: dict,
+        garder: str | None = None,
+        morceaux: list[str] | None = None,
+    ) -> None:
         """Note les parties du document dans cet état ; ses autres états s'effacent, sauf `garder` (celui que le
         cerveau servi tient encore pendant qu'une copie s'écrit)."""
         self.c.execute(
@@ -1385,7 +1427,11 @@ class Parties:
         )
         self.c.execute(
             "INSERT OR REPLACE INTO parties VALUES (?, ?, ?)",
-            (ident, empreinte_du_releve, json.dumps(p, ensure_ascii=False, sort_keys=True)),
+            (
+                ident,
+                empreinte_du_releve,
+                json.dumps({**p, **({"m": morceaux} if morceaux else {})}, ensure_ascii=False, sort_keys=True),
+            ),
         )
         self.c.commit()
 
@@ -1478,14 +1524,18 @@ class EnPlace:
             return None
         if self.noter:
             self.noter(ident, EN_COURS)
-        if quoi != "refaire":
-            compteurs = verser(self.client, v, vus, seules=(entites, relations))
+        retenu: dict = {}
+        if quoi == "lot":
+            connus = self.parties.morceaux(ident, ancienne)
+            compteurs = verser(self.client, v, vus, seules=(entites, relations), morceaux_connus=connus, retenir=retenu)
+        elif quoi == "texte":
+            compteurs = verser(self.client, v, vus, seules=(entites, relations), retenir=retenu)
         else:
             if classe == "remplaces":
                 self.appel("delete_document_graph", document_id=ident)
-            compteurs = verser(self.client, v, vus)
+            compteurs = verser(self.client, v, vus, retenir=retenu)
         if self.parties:
-            self.parties.ecrire(ident, self.apres[ident], du_jour, garder=ancienne)
+            self.parties.ecrire(ident, self.apres[ident], du_jour, garder=ancienne, morceaux=retenu.get("morceaux"))
         if self.noter:
             self.noter(ident, self.apres[ident])
         return compteurs

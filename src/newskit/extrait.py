@@ -6,12 +6,16 @@ une relation au morceau qui porte son extrait. Le texte cité ne part jamais au 
 
 from __future__ import annotations
 
+import functools
 import re
 import unicodedata
 
 MOTS_EXTRAIT = 3  # un extrait plus court s'atteste par hasard (« AI Act »)
 
 
+# Gardé en mémoire : le rattachement d'un lot compare chaque extrait à chaque morceau de la fiche, et remettait à plat
+# le même morceau pour chaque relation (28.11.2026 : 0,64 s par fiche sur 40 lots d'un graphe d'ingénierie).
+@functools.lru_cache(maxsize=2048)
 def _a_plat(texte: str) -> str:
     """Le texte comparé : formes Unicode unifiées, liens Markdown réduits à leur texte, apostrophes, guillemets
     et tirets ramenés à un seul signe, marques de mise en forme retirées, espaces fondus, casse ignorée."""

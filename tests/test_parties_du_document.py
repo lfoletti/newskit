@@ -173,6 +173,33 @@ def test_une_nature_changee_n_ecrit_que_son_entite(tmp_path, faux):
     assert parties.lire("a", attendu[0]) == attendu[1]
 
 
+def test_des_morceaux_notes_epargnent_le_versement_du_document(tmp_path, faux):
+    """Un document venu d'une reconstruction porte `_vectors: lexical` : reversé avec l'encodeur, CortexDB le
+    réécrivait en entier, texte égal (1,2 à 1,4 s par document, 28.11.2026). Ses morceaux se notent à son écriture."""
+    premier = pc.EnPlace(object(), {}, {}, parties=pc.Parties(tmp_path / "p.db"))
+    v0 = _v()
+    e0 = pc.empreinte(v0)
+    premier.verser({**v0, "nature": "fiche"}, {})
+    parties = pc.Parties(tmp_path / "p.db")
+    assert parties.morceaux("a", e0) == ["chunk:a:000"] and "m" not in parties.lire("a", e0)
+    del faux.appels[:]
+    ep = pc.EnPlace(object(), {"a": e0}, {}, parties=parties)
+    neuf = _v(nature="model")
+    e1 = pc.empreinte(neuf)
+    ep.verser({**neuf, "nature": "fiche"}, {})
+    assert faux.noms() == ["get_chunks", "upsert_entities"]
+    assert parties.morceaux("a", e1) == ["chunk:a:000"]
+
+
+def test_des_morceaux_que_le_cerveau_ne_tient_plus_font_reverser_le_document(tmp_path, faux, monkeypatch):
+    parties = pc.Parties(tmp_path / "p.db")
+    v0 = _v()
+    parties.ecrire("a", pc.empreinte(v0), pc.parties(v0), morceaux=["chunk:a:000", "chunk:a:001"])
+    ep = pc.EnPlace(object(), {"a": pc.empreinte(v0)}, {}, parties=parties)
+    ep.verser({**_v(nature="model"), "nature": "fiche"}, {})
+    assert faux.noms() == ["get_chunks", "ingest_document", "get_chunks", "upsert_entities"]
+
+
 def test_une_relation_ajoutee_n_ecrit_qu_elle(tmp_path, faux):
     ep, bilan, _ = _passage(tmp_path, _v(), faux)
     neuf = _v(

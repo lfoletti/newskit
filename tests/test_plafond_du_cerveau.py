@@ -26,7 +26,9 @@ def test_le_plafond_refuse_la_reconstruction_non_demandee_et_le_passage_trop_lon
     raison = cc.refus_du_plafond("g", mode, "en place prévu en 9000 s", force, prevu, 1800)
     assert bool(raison) is refuse
     if refuse:
-        assert "refusé avant d'écrire" in raison and "--complet" in raison
+        assert "refusé avant d'écrire" in raison
+        # la commande refait le passage dans sa voie : jamais --complet pour un passage en place
+        assert ("--complet" in raison) is (mode == "complet") and ("--plafond 3600" in raison) is (mode == "en_place")
 
 
 def test_sans_plafond_rien_n_est_refuse():

@@ -639,6 +639,8 @@ def options_du_versement(graphe: str, base: Path, couche1: bool = False) -> list
     si cette construction la force (`--couche1`, une mesure sans engager le graphe : K2 du projet d'alignement), et
     avec elle les vues du graphe (carte, sommets, relations : K4), que kg-mcp servait aux mêmes graphes."""
     return [
+        "--temoins",
+        str(DOSSIER / f"{graphe}.temoins.json"),
         *(["--pyramide"] if (base / "synthese" / "notions.json").exists() else []),
         *(["--couche1", "--vues", str(DOSSIER / f"{graphe}.vues.json")] if couche1 or engage_couche1(graphe) else []),
     ]
@@ -825,13 +827,17 @@ def refus_du_plafond(
         return ""
     if mode == "complet" and force != "complet":
         quoi = f"reconstruction complète ({raison or 'sans raison'}{f', prévue en {prevu} s' if prevu else ''})"
+        option = "--complet"
     elif prevu is not None and prevu > plafond:
         quoi = f"passage prévu en {prevu} s, au-dessus du plafond de {plafond} s"
+        # La commande donnée refait le passage refusé, dans sa voie : un passage en place trop long ne devient pas
+        # une reconstruction (28.11.2026 : le message disait --complet dans tous les cas).
+        option = "--complet" if mode == "complet" else f"--plafond {prevu + prevu // 2}"
     else:
         return ""
     return (
         f"  {graphe} : refusé avant d'écrire, {quoi} ; l'ancien cerveau reste servi. Après accord : "
-        f"python3 -m newskit.cerveau_cortexdb --graphe {graphe} --complet"
+        f"python3 -m newskit.cerveau_cortexdb --graphe {graphe} {option}"
     )
 
 

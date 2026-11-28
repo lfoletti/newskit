@@ -1210,6 +1210,51 @@ def empreintes_precedentes(v: dict) -> set[str]:
     }
 
 
+# Les témoins de fichiers (Lauro, 28.11.2026 : « on peut aussi se baser sur les metas des fichiers pour voir si un
+# fichier a changé, plutôt que d'en lire les contenus »). Pour chaque fiche versée, la date et la taille de son fichier
+# et de son lot, avec l'empreinte laissée au relevé. Au passage suivant, des témoins égaux et un relevé égal : le
+# document est tenu pour inchangé sans rien lire ni fabriquer. Sinon il se fabrique et l'empreinte tranche.
+TEMOINS_FORME = 1
+TEMOINS_JOURS = 7  # au-delà, un passage refabrique tout : le contrôle d'ensemble, qui compte aussi la forme d'avant
+
+
+def etat_du_fichier(p: Path) -> list[int] | None:
+    """[date de modification en ns, taille] d'un fichier, None s'il manque."""
+    try:
+        st = p.stat()
+    except OSError:
+        return None
+    return [st.st_mtime_ns, st.st_size]
+
+
+def lire_temoins(p: Path | None, couche1: bool, maintenant: float) -> dict:
+    """Les témoins du passage précédent, par clé de fiche ; aucun si le fichier manque, ne se lit pas, vient d'une
+    autre forme de versement ou d'un autre réglage de la couche 1, ou si le dernier passage entier a plus de
+    `TEMOINS_JOURS` jours."""
+    try:
+        d = json.loads(p.read_text(encoding="utf-8")) if p else {}
+    except (OSError, ValueError):
+        return {}
+    attendu = {"temoins": TEMOINS_FORME, "forme": FORME, "couche1": bool(couche1)}
+    if d.get("pour") != attendu or maintenant - float(d.get("entier_le") or 0) > TEMOINS_JOURS * 86400:
+        return {}
+    return d.get("fiches") or {}
+
+
+def temoin_valable(t: dict | None, etats: list, avant: dict[str, str] | None) -> bool:
+    """Le témoin d'une fiche dit-il encore vrai : mêmes fichiers (date et taille), et le relevé porte toujours
+    l'empreinte qu'il a laissée (le passage continu ou un retrait ne l'ont pas changée). Une fiche de texte de loi
+    porte en tête ses désignations, tenues dans un autre fichier : elle se fabrique toujours."""
+    return bool(
+        t
+        and avant is not None
+        and None not in etats
+        and t.get("etats") == etats
+        and avant.get(t.get("ident")) == t.get("empreinte")
+        and "/textes/" not in str(t.get("source"))
+    )
+
+
 EN_COURS = "en cours"  # au relevé, à la place d'une empreinte : l'écriture du document a commencé
 
 
@@ -1285,6 +1330,13 @@ class EnPlace:
         """La classe du versement et l'empreinte à laisser au relevé (`juger`) ; sans relevé précédent, tout s'ajoute."""
         return juger((self.avant or {}).get(v["document"]["document_id"]), v)
 
+    def tenir(self, ident: str, empreinte_du_releve: str, origine: str, vus: dict[str, str]) -> None:
+        """Un document que ses témoins de fichiers disent inchangé : compté, gardé au relevé, jamais fabriqué."""
+        self.apres[ident] = empreinte_du_releve
+        inscrire(vus, ident, origine)
+        self.classer("inchanges", "fiche")
+        self.bilan["sans_lecture"] = self.bilan.get("sans_lecture", 0) + 1
+
     def retirer(self, ident: str) -> None:
         """Retire un document du cerveau : son graphe (morceaux, entités devenues orphelines), puis sa connaissance."""
         self.bilan["retires"] += 1
@@ -1325,6 +1377,12 @@ def main() -> int:
     )
     ap.add_argument("--empreintes-avant", type=Path, help="empreintes du cerveau précédent : versement en place (B15)")
     ap.add_argument("--empreintes-apres", type=Path, help="où écrire les empreintes de ce passage")
+    ap.add_argument(
+        "--temoins",
+        type=Path,
+        help="les témoins de fichiers du graphe (date et taille de chaque fiche et de son lot) : une fiche aux "
+        "témoins égaux n'est ni lue ni fabriquée ; le passage qui écrit les met à jour",
+    )
     ap.add_argument(
         "--releve",
         type=Path,
@@ -1413,8 +1471,48 @@ def main() -> int:
         def versement(v: dict, nature: str = "fiche") -> dict:
             return ep.verser({**v, "nature": nature}, vus) or {}
 
+        temoins = lire_temoins(args.temoins, bool(args.couche1), time.time()) if avant is not None else {}
+        entier = not temoins  # un passage sans témoin refabrique tout : il date le contrôle d'ensemble
+        neufs: dict[str, dict] = {}
+
+        def tenue(cle: str, etats: list) -> dict | None:
+            """Le témoin de la fiche s'il dit encore vrai : son document est alors tenu sans lecture."""
+            t = temoins.get(cle)
+            if not temoin_valable(t, etats, avant):
+                return None
+            ep.tenir(t["ident"], t["empreinte"], t["origine"], vus)
+            for nom_du_compte, n in (t.get("ecartes") or {}).items():
+                bilan[nom_du_compte] += n
+            for ident, liste in (t.get("noms") or {}).items():
+                noms.setdefault(ident, set()).update(liste)
+            faites.add(t["source"])
+            bilan["couche1_relations"] += int(t.get("couche1_relations") or 0)
+            neufs[cle] = t
+            return t
+
+        def temoigner(cle: str, etats: list, source: str, v: dict, relations_c1: int) -> None:
+            ident = v["document"]["document_id"]
+            neufs[cle] = {
+                "etats": etats,
+                "source": source,
+                "ident": ident,
+                "empreinte": ep.apres[ident],
+                "origine": v["origine"],
+                "ecartes": v.get("ecartes") or {},
+                "noms": {i: sorted({n} if isinstance(n, str) else n) for i, n in (v.get("noms") or {}).items()},
+                "couche1_relations": relations_c1,
+            }
+
         for k, p in enumerate(lots, 1):
             bilan["lots"] += 1
+            cle_du_lot = f"lot:{p}"
+            connu = temoins.get(cle_du_lot)
+            if connu:
+                etats = [etat_du_fichier(p), etat_du_fichier(RACINE / str(connu.get("source")))]
+                if tenue(cle_du_lot, etats):
+                    avec_lot.add(connu["source"])
+                    bilan["verses"] += 1
+                    continue
             lot = json.loads(p.read_text(encoding="utf-8"))
             if not lot.get("nodes"):
                 bilan["invalides"] += 1
@@ -1434,21 +1532,29 @@ def main() -> int:
                 bilan[cle] += n
             for ident, nom in v["noms"].items():
                 noms.setdefault(ident, set()).add(nom)
+            relations_c1 = calculees.get(source, 0)
             versee(source)
-            for cle, n in versement(v).items():
-                bilan[cle] += n
+            for nom_du_compte, n in versement(v).items():
+                bilan[nom_du_compte] += n
+            temoigner(cle_du_lot, [etat_du_fichier(p), etat_du_fichier(RACINE / source)], source, v, relations_c1)
             bilan["verses"] += 1
             if k % 100 == 0:
                 print(f"  {k}/{len(lots)} ({time.time() - t0:.0f} s)", flush=True)
         if graphe and not args.limite:
             for source in fiches_sans_lot(graphe, avec_lot, RACINE):
+                cle, etats = f"fiche:{source}", [[0, 0], etat_du_fichier(RACINE / source)]  # [0, 0] : pas de lot
+                if tenue(cle, etats):
+                    bilan["sans_lot"] += 1
+                    continue
                 v = versement_d_une_fiche(source, None, couche1(source), canon, droits, RACINE)
                 if v is None:
                     bilan["fiche_absente"] += 1
                     continue
+                relations_c1 = calculees.get(source, 0)
                 versee(source)
-                for cle, n in versement(v).items():
-                    bilan[cle] += n
+                for nom_du_compte, n in versement(v).items():
+                    bilan[nom_du_compte] += n
+                temoigner(cle, etats, source, v, relations_c1)
                 bilan["sans_lot"] += 1
                 if bilan["sans_lot"] % 500 == 0:
                     print(f"  sans lot {bilan['sans_lot']} ({time.time() - t0:.0f} s)", flush=True)
@@ -1470,6 +1576,24 @@ def main() -> int:
             ep.retirer_absents()
             if not args.compter:  # après les versements et les retraits : une entité à fondre a son nœud
                 bilan.update(fondre_alias(ep.appel, groupes_d_alias(table, noms)))
+            if args.temoins and not args.compter:
+                try:
+                    entier_le = json.loads(args.temoins.read_text(encoding="utf-8")).get("entier_le")
+                except (OSError, ValueError):
+                    entier_le = None
+                tmp = args.temoins.with_name(args.temoins.name + ".tmp")
+                tmp.write_text(
+                    json.dumps(
+                        {
+                            "pour": {"temoins": TEMOINS_FORME, "forme": FORME, "couche1": bool(args.couche1)},
+                            "entier_le": time.time() if entier or not entier_le else entier_le,
+                            "fiches": neufs,
+                        },
+                        ensure_ascii=False,
+                    ),
+                    encoding="utf-8",
+                )
+                os.replace(tmp, args.temoins)
             for sortie in (args.empreintes_apres, args.releve):
                 if sortie and not args.compter:
                     tmp = sortie.with_name(sortie.name + ".tmp")

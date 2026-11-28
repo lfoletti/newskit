@@ -917,9 +917,11 @@ def rattacher(v: dict, morceaux: list[tuple[str, str]]) -> None:
         r["chunk_ids"] = [m] if m else []
 
 
-def verser(client, v: dict, vus: dict[str, str] | None = None) -> dict:
+def verser(client, v: dict, vus: dict[str, str] | None = None, seules: tuple[list, list] | None = None) -> dict:
     """Écrit un versement : le document, puis les entités et les relations, chacune rattachée à un morceau. `vus` :
-    les identifiants déjà versés au passage ; une collision d'empreintes s'arrête avant toute écriture."""
+    les identifiants déjà versés au passage ; une collision d'empreintes s'arrête avant toute écriture. `seules` :
+    les clés des entités et des relations à écrire (`ecart`), quand le texte du document n'a pas changé : CortexDB
+    ne réécrit ni ne réencode un document reversé à l'identique, et garde le graphe qui lui est attaché."""
     if vus is not None:
         inscrire(vus, v["document"]["document_id"], v["origine"])
 
@@ -939,9 +941,14 @@ def verser(client, v: dict, vus: dict[str, str] | None = None) -> dict:
                     for c in appel("get_chunks", chunk_ids=paquet, disable_graph=True).get("chunks") or []
                 }
             )
+    cles_r = [cle_de_relation(x) for x in v["relations"]]  # avant le rattachement, qui retire l'extrait
     rattacher(v, [(m, lus.get(m, "")) for m in morceaux])
-    e = appel("upsert_entities", document_id=doc["document_id"], entities=v["entites"]) if v["entites"] else {}
-    r = appel("upsert_relations", document_id=doc["document_id"], relations=v["relations"]) if v["relations"] else {}
+    entites, relations = v["entites"], v["relations"]
+    if seules is not None:
+        entites = [x for x in entites if cle_d_entite(x) in set(seules[0])]
+        relations = [x for x, k in zip(relations, cles_r, strict=True) if k in set(seules[1])]
+    e = appel("upsert_entities", document_id=doc["document_id"], entities=entites) if entites else {}
+    r = appel("upsert_relations", document_id=doc["document_id"], relations=relations) if relations else {}
     return {
         "morceaux": len(morceaux),
         "entites": len(e.get("entity_node_ids") or []),
@@ -1274,6 +1281,113 @@ def temoin_valable(t: dict | None, etats: list, avant: dict[str, str] | None) ->
     )
 
 
+# Les parties d'un document (Lauro, 28.11.2026 : « ne fais plus jamais de travail inutile », « arrête de faire les
+# choses à moitié »). L'empreinte d'un versement juge le document entier : la nature d'un seul concept changée, et le
+# passage effaçait le document, le reversait et réencodait tous ses morceaux (394 fiches d'un graphe d'ingénierie,
+# 35 000 morceaux de texte identique, 3,5 documents par minute). Chaque partie se juge désormais à part : le
+# document (titre, texte, métadonnées), chaque entité, chaque relation.
+
+
+def _h(x) -> str:
+    import hashlib  # noqa: PLC0415
+
+    return hashlib.sha256(json.dumps(x, ensure_ascii=False, sort_keys=True, default=str).encode()).hexdigest()[:16]
+
+
+def cle_d_entite(e: dict) -> str:
+    return str(e.get("id") or e["name"])
+
+
+def cle_de_relation(r: dict) -> str:
+    return json.dumps([r["from"], r["to"], r.get("type") or ""], ensure_ascii=False)
+
+
+def parties(v: dict) -> dict:
+    """Les empreintes des parties d'un versement, à prendre avant son écriture (le rattachement le modifie) : `d` le
+    document sans ses grandeurs dérivées ; `e` par entité, son empreinte et celle de ses noms (son ancre : le morceau
+    qui la mentionne en dépend) ; `r` par relation (extrémités et type), l'empreinte de tout ce qu'elle porte."""
+    document = v["document"]
+    if isinstance(document.get("metadata"), dict):
+        document = {**document, "metadata": {k: x for k, x in document["metadata"].items() if k not in DERIVEES}}
+    relations: dict[str, list] = {}
+    for r in v.get("relations") or []:
+        relations.setdefault(cle_de_relation(r), []).append(r)
+    return {
+        "d": _h(document),
+        "e": {
+            cle_d_entite(e): [_h(e), _h([e.get("name"), (e.get("metadata") or {}).get("aussi")])]
+            for e in v.get("entites") or []
+        },
+        "r": {k: _h(liste) for k, liste in relations.items()},
+    }
+
+
+def ecart(avant: dict | None, apres: dict) -> tuple[str, list[str], list[str]]:
+    """Ce qu'un document changé demande, d'après ses parties au cerveau et celles du jour :
+    - ("lot", entités, relations) : le document est le même et rien n'a quitté son lot ; seules ces entités et ces
+      relations, neuves ou modifiées, s'écrivent. Ni effacement, ni versement du texte, ni vecteur ;
+    - ("refaire", [], []) : le document a changé, une entité ou une relation a quitté le lot, une entité a changé
+      de nom, ou ses parties au cerveau ne sont pas connues. CortexDB ne retire d'un document que son graphe entier
+      (`delete_document_graph`) : le document est effacé et reversé, ses vecteurs repris de la mémoire de l'encodeur
+      pour chaque morceau dont le texte n'a pas changé."""
+    if not avant or avant["d"] != apres["d"]:
+        return "refaire", [], []
+    if set(avant["r"]) - set(apres["r"]) or any(
+        k not in apres["e"] or apres["e"][k][1] != ancre for k, (_, ancre) in avant["e"].items()
+    ):
+        return "refaire", [], []
+    return (
+        "lot",
+        [k for k, (h, _) in apres["e"].items() if avant["e"].get(k, [None])[0] != h],
+        [k for k, h in apres["r"].items() if avant["r"].get(k) != h],
+    )
+
+
+class Parties:
+    """Le registre des parties des documents d'un cerveau, dans un fichier SQLite à côté de lui. Une ligne vaut pour
+    un document dans un état donné, nommé par son empreinte au relevé : des parties ne servent que si le relevé dit
+    que le cerveau tient encore cet état. Un passage interrompu, ou écrit dans une copie jamais publiée, ne fait donc
+    rien croire de faux."""
+
+    def __init__(self, chemin: Path):
+        import sqlite3  # noqa: PLC0415
+
+        self.c = sqlite3.connect(chemin)
+        self.c.execute(
+            "CREATE TABLE IF NOT EXISTS parties (ident TEXT, empreinte TEXT, j TEXT, PRIMARY KEY (ident, empreinte))"
+        )
+        self.c.commit()
+
+    def lire(self, ident: str, empreinte_du_releve: str | None) -> dict | None:
+        l = self.c.execute(
+            "SELECT j FROM parties WHERE ident = ? AND empreinte = ?", (ident, empreinte_du_releve or "")
+        ).fetchone()
+        if not l:
+            return None
+        d = json.loads(l[0])
+        return {"d": d["d"], "e": {k: list(x) for k, x in d["e"].items()}, "r": d["r"]}
+
+    def ecrire(self, ident: str, empreinte_du_releve: str, p: dict, garder: str | None = None) -> None:
+        """Note les parties du document dans cet état ; ses autres états s'effacent, sauf `garder` (celui que le
+        cerveau servi tient encore pendant qu'une copie s'écrit)."""
+        self.c.execute(
+            "DELETE FROM parties WHERE ident = ? AND empreinte NOT IN (?, ?)",
+            (ident, empreinte_du_releve, garder or ""),
+        )
+        self.c.execute(
+            "INSERT OR REPLACE INTO parties VALUES (?, ?, ?)",
+            (ident, empreinte_du_releve, json.dumps(p, ensure_ascii=False, sort_keys=True)),
+        )
+        self.c.commit()
+
+    def connues(self, ident: str, empreinte_du_releve: str) -> bool:
+        return bool(
+            self.c.execute(
+                "SELECT 1 FROM parties WHERE ident = ? AND empreinte = ?", (ident, empreinte_du_releve)
+            ).fetchone()
+        )
+
+
 EN_COURS = "en cours"  # au relevé, à la place d'une empreinte : l'écriture du document a commencé
 
 
@@ -1305,9 +1419,18 @@ class EnPlace:
     chaque écriture (marque « en cours » avant, empreinte après, None au retrait) : un passage interrompu dans le
     cerveau servi laisse un relevé juste, et le suivant reprend où il était."""
 
-    def __init__(self, client, avant: dict[str, str] | None, bilan: dict, compter: bool = False, noter=None):
+    def __init__(
+        self,
+        client,
+        avant: dict[str, str] | None,
+        bilan: dict,
+        compter: bool = False,
+        noter=None,
+        parties: Parties | None = None,
+    ):
         self.client, self.avant, self.bilan, self.apres, self.compter = client, avant, bilan, {}, compter
         self.noter = None if compter else noter
+        self.parties = parties
         for k in ("inchanges", "migres", "remplaces", "ajoutes", "retires"):
             bilan.setdefault(k, 0)
 
@@ -1326,7 +1449,10 @@ class EnPlace:
         document (`v["nature"]`, hors empreinte ; une fiche par défaut) range le compte."""
         ident, nature = v["document"]["document_id"], v.get("nature", "fiche")
         classe, self.apres[ident] = self.juger(v)
+        ancienne, du_jour = (self.avant or {}).get(ident), parties(v)
         if classe in ("inchanges", "migres", "forme_d_avant"):
+            if self.parties and classe == "inchanges" and not self.parties.connues(ident, self.apres[ident]):
+                self.parties.ecrire(ident, self.apres[ident], du_jour)  # le cerveau tient ce versement
             inscrire(vus, ident, v["origine"])
             if classe == "forme_d_avant":  # compté parmi les inchangés, et à part : le bilan le montre
                 self.bilan["forme_d_avant"] = self.bilan.get("forme_d_avant", 0) + 1
@@ -1334,13 +1460,23 @@ class EnPlace:
             self.classer(classe, nature)
             return None
         self.classer(classe, nature)
+        quoi, entites, relations = "refaire", [], []
+        if classe == "remplaces" and self.parties:
+            quoi, entites, relations = ecart(self.parties.lire(ident, ancienne), du_jour)
+        if quoi == "lot":  # compté parmi les remplacés, et à part : le plan n'y compte ni effacement ni versement
+            self.bilan["lot_seul"] = self.bilan.get("lot_seul", 0) + 1
         if self.compter:
             return None
         if self.noter:
             self.noter(ident, EN_COURS)
-        if classe == "remplaces":
-            self.appel("delete_document_graph", document_id=ident)
-        compteurs = verser(self.client, v, vus)
+        if quoi == "lot":
+            compteurs = verser(self.client, v, vus, seules=(entites, relations))
+        else:
+            if classe == "remplaces":
+                self.appel("delete_document_graph", document_id=ident)
+            compteurs = verser(self.client, v, vus)
+        if self.parties:
+            self.parties.ecrire(ident, self.apres[ident], du_jour, garder=ancienne)
         if self.noter:
             self.noter(ident, self.apres[ident])
         return compteurs
@@ -1397,6 +1533,12 @@ def main() -> int:
     ap.add_argument("--empreintes-avant", type=Path, help="empreintes du cerveau précédent : versement en place (B15)")
     ap.add_argument("--empreintes-apres", type=Path, help="où écrire les empreintes de ce passage")
     ap.add_argument(
+        "--parties",
+        type=Path,
+        help="registre des parties des documents (texte, entités, relations) : un document changé n'écrit que les "
+        "parties qui ont changé",
+    )
+    ap.add_argument(
         "--temoins",
         type=Path,
         help="les témoins de fichiers du graphe (date et taille de chaque fiche et de son lot) : une fiche aux "
@@ -1419,6 +1561,7 @@ def main() -> int:
         ap.error("--compter demande --empreintes-avant")
     if not args.compter and not args.jeton:
         ap.error("--jeton est requis pour verser")
+    registre = Parties(args.parties) if args.parties else None
     if args.releve and not args.empreintes_avant:
         ap.error("--releve demande --empreintes-avant")
     if args.empreintes_avant and args.limite:
@@ -1485,7 +1628,7 @@ def main() -> int:
     with connexion as client:
         avant = json.loads(args.empreintes_avant.read_text(encoding="utf-8")) if args.empreintes_avant else None
         suivre = (lambda ident, valeur: noter_au_releve(args.releve, ident, valeur)) if args.releve else None
-        ep = EnPlace(client, avant, bilan, compter=args.compter, noter=suivre)
+        ep = EnPlace(client, avant, bilan, compter=args.compter, noter=suivre, parties=registre)
 
         def versement(v: dict, nature: str = "fiche") -> dict:
             return ep.verser({**v, "nature": nature}, vus) or {}

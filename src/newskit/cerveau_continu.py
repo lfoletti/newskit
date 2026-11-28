@@ -322,7 +322,7 @@ def _passer(graphe: str, client, horloge, bilan: dict) -> dict:
             orphelins.append(ident)
     bilan["invalides"] = 0
     with _connexion(graphe, client) as cl:
-        ep = pc.EnPlace(cl, rel, bilan)
+        ep = pc.EnPlace(cl, rel, bilan, parties=pc.Parties(cc.DOSSIER / f"{graphe}.parties.db"))
 
         def retirer(ident: str) -> None:
             if ident in rel:

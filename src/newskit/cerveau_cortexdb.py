@@ -83,6 +83,9 @@ S_PAR_DOCUMENT_SERVI = 0.013
 INDEX_PROVENANCE_DES = (2, 154, 0)
 S_PAR_EFFACEMENT = 4.0
 S_PAR_EFFACEMENT_INDEXES = 0.19
+# Un document dont seul le lot a changé : le texte reversé à l'identique (rien n'est écrit), ses morceaux relus,
+# quelques entités ou relations écrites. Valeur de départ, à remplacer par la mesure du premier passage.
+S_PAR_LOT_SEUL = 0.5
 ECRITS_POUR_MESURER = 100  # en dessous, un passage en place mesure le coût d'un document relu, pas d'un écrit
 PART_REECRITE = 0.1  # part du cerveau à remplacer au-delà de laquelle le plan le signale
 DEPASSEMENT = 0.15  # écart à la durée prévue au-delà duquel le bilan demande un contrôle (mainteneur, 02.11.2026)
@@ -140,8 +143,10 @@ def plan_du_passage(compte: dict, mesures: dict, version: tuple[int, ...], servi
     c = couts(mesures, version, servi)
     documents = _documents(compte)
     remplaces = compte.get("remplaces", 0)
-    ecrits = remplaces + compte.get("ajoutes", 0)
-    effacements = remplaces + 2 * compte.get("retires", 0)
+    # Un document dont seul le lot a changé n'est ni effacé ni reversé : quelques entités ou relations s'écrivent.
+    lot_seul = compte.get("lot_seul", 0)
+    ecrits = remplaces - lot_seul + compte.get("ajoutes", 0)
+    effacements = remplaces - lot_seul + 2 * compte.get("retires", 0)
     return {
         "documents": documents,
         "remplaces": remplaces,
@@ -151,7 +156,9 @@ def plan_du_passage(compte: dict, mesures: dict, version: tuple[int, ...], servi
             documents * c["s_par_document_en_place"]
             + ecrits * c["s_par_ecrit_en_place"]
             + effacements * c["s_par_effacement"]
+            + lot_seul * S_PAR_LOT_SEUL
         ),
+        **({"lot_seul": lot_seul} if lot_seul else {}),
         "complet_s": round(S_FIXE_COMPLET + documents * c["s_par_document"]),
         **({"par_nature": compte["par_nature"]} if compte.get("par_nature") else {}),
         **({"forme_d_avant": compte["forme_d_avant"]} if compte.get("forme_d_avant") else {}),
@@ -559,6 +566,11 @@ class Encodeur:
                 self.graphe,
                 "--port",
                 str(self.port),
+                # Un texte déjà encodé ne se recalcule pas ; le cerveau servi sème la mémoire à la première fois.
+                "--memoire",
+                str(DOSSIER / f"{self.graphe}.vecteurs.db"),
+                "--semer",
+                str(DOSSIER / f"{self.graphe}.db"),
             ],
             stdout=self.journal.open("a"),
             stderr=subprocess.STDOUT,
@@ -673,6 +685,8 @@ def options_du_versement(graphe: str, base: Path, couche1: bool = False) -> list
     return [
         "--temoins",
         str(DOSSIER / f"{graphe}.temoins.json"),
+        "--parties",
+        str(DOSSIER / f"{graphe}.parties.db"),
         *(["--pyramide"] if (base / "synthese" / "notions.json").exists() else []),
         *(["--couche1", "--vues", str(DOSSIER / f"{graphe}.vues.json")] if couche1 or engage_couche1(graphe) else []),
     ]

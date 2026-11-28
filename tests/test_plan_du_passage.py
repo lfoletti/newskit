@@ -141,9 +141,13 @@ def test_cent_documents_ecrits_suffisent_a_mesurer_leur_cout():
     assert m == {"s_par_ecrit_en_place": 3.0}  # (780 − 10 000 × 0,048) / 100
 
 
-def test_un_grand_passage_plus_court_que_sa_relecture_ne_mesure_pas_un_cout_negatif():
-    m = cc.mesures_apres({}, "en_place", {"inchanges": 9800, "ajoutes": 200}, 100.0, INDEXES)
-    assert m == {"s_par_ecrit_en_place": 0.0}
+def test_un_grand_passage_plus_court_que_sa_relecture_ne_mesure_ni_cout_negatif_ni_cout_nul():
+    compte = {"inchanges": 9800, "ajoutes": 200}
+    assert cc.mesures_apres({}, "en_place", compte, 100.0, INDEXES) == {}
+    # la mesure d'avant reste : le plafond de la nuit compte toujours ce que coûte un document écrit
+    assert cc.mesures_apres({"s_par_ecrit_en_place": 0.891}, "en_place", compte, 100.0, INDEXES, servi=True) == {
+        "s_par_ecrit_en_place": 0.891
+    }
 
 
 def test_le_plan_d_une_reconstruction_decidee_part_du_cerveau_precedent():

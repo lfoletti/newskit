@@ -212,7 +212,10 @@ def mesures_apres(
     reste = duree - plan["effacements"] * c["s_par_effacement"]
     relus = plan["documents"] * c["s_par_document_en_place"]
     if plan["ecrits"] >= ECRITS_POUR_MESURER:
-        m["s_par_ecrit_en_place"] = round(max(0.0, reste - relus) / plan["ecrits"], 3)
+        # Un passage plus court que sa relecture prévue ne mesure rien : un coût nul aveuglerait le plafond de la nuit
+        # (28.11.2026 : 203 vues réécrites en 4 minutes avaient mis le coût d'un document écrit à 0 s).
+        if reste > relus:
+            m["s_par_ecrit_en_place"] = round((reste - relus) / plan["ecrits"], 3)
     elif plan["documents"]:
         m["s_par_document_servi" if servi else "s_par_document_en_place"] = round(
             max(0.0, reste - plan["ecrits"] * c["s_par_ecrit_en_place"]) / plan["documents"], 4

@@ -144,10 +144,16 @@ def lire(chemin: Path, cles: dict[str, str] | None = None) -> nx.Graph:
     cedees: list[tuple[str, str, dict]] = []
     with _ouvrir(chemin) as c:
         _verifier(c, chemin)
-        noeuds = c.execute(
-            "select id, node_type, properties from graph_nodes where retracted_at is null and valid_to is null"
+        # Les morceaux (deux tiers des lignes, 326 000 sur ai-governance) ne sont pas lus : par plage d'identifiant,
+        # la lecture à froid passe de 129 à 98 s (28.11.2026). Un tri demandé à SQLite lui fait parcourir la table :
+        # l'ordre d'écriture, dont les jumeaux dépendent, se refait ici.
+        noeuds = sorted(
+            c.execute(
+                "select rowid, id, node_type, properties from graph_nodes where retracted_at is null "
+                "and valid_to is null and (id < 'chunk:' or id >= 'chunk;')"
+            )
         )
-        for i, ty, props in noeuds:
+        for _, i, ty, props in noeuds:
             d = json.loads(props or "{}")
             if i.startswith("doc:"):
                 en_tetes[str(d.get("_source") or "")] = {k: d[k] for k in ENTETE_VERSEE if k in d}

@@ -49,3 +49,28 @@ def test_le_graphe_se_lit_sous_la_cle_stable(tmp_path, monkeypatch):
     assert gc.lire(p).nodes[E]["newskit_id"] == "concept_devoir_d_informer"
     G = gc.lire(p, {E: "concept_duty_to_inform", "entity:absente": "x"})
     assert set(gc.sous_anciennes_cles(G)) == {"concept_duty_to_inform"}
+
+
+def test_la_lecture_saute_les_morceaux_et_garde_tout_autre_noeud(tmp_path):
+    import sqlite3
+
+    p = tmp_path / "g.db"
+    c = sqlite3.connect(p)
+    for sql in gc.SCHEMA_CONNU.values():
+        c.execute(sql)
+    for i, ty in (("chunk:a:000", "chunk"), ("chunk;", "concept"), ("autre:x", "concept"), (E, "concept")):
+        c.execute(
+            "insert into graph_nodes (id, vector, node_type, properties) values (?, x'', ?, ?)",
+            (i, ty, json.dumps({"name": i})),
+        )
+    c.commit()
+    plan = " ".join(
+        str(r[-1])
+        for r in c.execute(
+            "explain query plan select id from graph_nodes where retracted_at is null and valid_to is null "
+            "and (id < 'chunk:' or id >= 'chunk;')"
+        )
+    )
+    c.close()
+    assert list(gc.lire(p)) == ["chunk;", "autre:x", E]  # dans l'ordre d'écriture
+    assert "SEARCH" in plan and "SCAN" not in plan  # par l'index de l'identifiant, sans parcourir les morceaux

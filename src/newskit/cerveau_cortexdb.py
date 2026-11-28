@@ -144,9 +144,10 @@ def plan_du_passage(compte: dict, mesures: dict, version: tuple[int, ...], servi
     documents = _documents(compte)
     remplaces = compte.get("remplaces", 0)
     # Un document dont seul le lot a changé n'est ni effacé ni reversé : quelques entités ou relations s'écrivent.
-    lot_seul = compte.get("lot_seul", 0)
+    # Un document sans lot dont le texte a changé (une vue) se reverse sans effacement.
+    lot_seul, texte_seul = compte.get("lot_seul", 0), compte.get("texte_seul", 0)
     ecrits = remplaces - lot_seul + compte.get("ajoutes", 0)
-    effacements = remplaces - lot_seul + 2 * compte.get("retires", 0)
+    effacements = remplaces - lot_seul - texte_seul + 2 * compte.get("retires", 0)
     return {
         "documents": documents,
         "remplaces": remplaces,
@@ -159,6 +160,7 @@ def plan_du_passage(compte: dict, mesures: dict, version: tuple[int, ...], servi
             + lot_seul * S_PAR_LOT_SEUL
         ),
         **({"lot_seul": lot_seul} if lot_seul else {}),
+        **({"texte_seul": texte_seul} if texte_seul else {}),
         "complet_s": round(S_FIXE_COMPLET + documents * c["s_par_document"]),
         **({"par_nature": compte["par_nature"]} if compte.get("par_nature") else {}),
         **({"forme_d_avant": compte["forme_d_avant"]} if compte.get("forme_d_avant") else {}),

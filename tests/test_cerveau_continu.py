@@ -136,7 +136,9 @@ def test_une_fiche_parue_s_ajoute_et_entre_au_releve(at):
     assert file_fiches.lire("g") == []  # l'événement est acquitté
 
 
-def test_une_fiche_modifiee_s_efface_puis_se_verse(at):
+def test_une_fiche_modifiee_sans_lot_se_reverse_sans_effacement(at):
+    """Sans entité ni relation, rien n'est attaché aux morceaux : CortexDB réécrit le texte sous les mêmes
+    identifiants (28.11.2026, test_parties_du_document). Avec un lot, le document s'efface puis se reverse."""
     at.evenement(A)
     at.passer()
     avant = at.releve()[ident(A)]
@@ -144,7 +146,7 @@ def test_une_fiche_modifiee_s_efface_puis_se_verse(at):
     at.fiche(A, "Un autre texte.")
     at.evenement(A, "modifiee")
     bilan = at.passer()
-    assert at.noms() == ["delete_document_graph", "ingest_document"]
+    assert at.noms() == ["ingest_document"]
     assert at.releve()[ident(A)] not in (avant, ct.EN_COURS)
     assert (bilan["remplaces"], bilan["ajoutes"]) == (1, 0)
 

@@ -1326,12 +1326,19 @@ def ecart(avant: dict | None, apres: dict) -> tuple[str, list[str], list[str]]:
     """Ce qu'un document changé demande, d'après ses parties au cerveau et celles du jour :
     - ("lot", entités, relations) : le document est le même et rien n'a quitté son lot ; seules ces entités et ces
       relations, neuves ou modifiées, s'écrivent. Ni effacement, ni versement du texte, ni vecteur ;
+    - ("texte", [], []) : le texte a changé et le document n'a ni entité ni relation (une vue du graphe) : il se
+      reverse sans effacement, CortexDB réécrit ses morceaux sous les mêmes identifiants ;
     - ("refaire", [], []) : le document a changé, une entité ou une relation a quitté le lot, une entité a changé
       de nom, ou ses parties au cerveau ne sont pas connues. CortexDB ne retire d'un document que son graphe entier
       (`delete_document_graph`) : le document est effacé et reversé, ses vecteurs repris de la mémoire de l'encodeur
       pour chaque morceau dont le texte n'a pas changé."""
-    if not avant or avant["d"] != apres["d"]:
+    if not avant:
         return "refaire", [], []
+    if avant["d"] != apres["d"]:
+        # Un document sans entité ni relation, avant comme après (une vue du graphe) : rien n'est attaché à ses
+        # morceaux, CortexDB le réécrit sous les mêmes identifiants et retire les morceaux en trop.
+        sans_lot = not (avant["e"] or avant["r"] or apres["e"] or apres["r"])
+        return ("texte" if sans_lot else "refaire"), [], []
     if set(avant["r"]) - set(apres["r"]) or any(
         k not in apres["e"] or apres["e"][k][1] != ancre for k, (_, ancre) in avant["e"].items()
     ):
@@ -1463,13 +1470,13 @@ class EnPlace:
         quoi, entites, relations = "refaire", [], []
         if classe == "remplaces" and self.parties:
             quoi, entites, relations = ecart(self.parties.lire(ident, ancienne), du_jour)
-        if quoi == "lot":  # compté parmi les remplacés, et à part : le plan n'y compte ni effacement ni versement
-            self.bilan["lot_seul"] = self.bilan.get("lot_seul", 0) + 1
+        if quoi != "refaire":  # compté parmi les remplacés, et à part : le plan n'y compte pas d'effacement
+            self.bilan[f"{quoi}_seul"] = self.bilan.get(f"{quoi}_seul", 0) + 1
         if self.compter:
             return None
         if self.noter:
             self.noter(ident, EN_COURS)
-        if quoi == "lot":
+        if quoi != "refaire":
             compteurs = verser(self.client, v, vus, seules=(entites, relations))
         else:
             if classe == "remplaces":

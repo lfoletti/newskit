@@ -132,6 +132,17 @@ def test_l_ecart_dit_ce_qui_s_ecrit(neuf, attendu):
     assert pc.ecart(pc.parties(_v()), pc.parties(neuf)) == attendu
 
 
+def test_une_vue_dont_le_texte_change_se_reverse_sans_effacement(tmp_path, faux):
+    """Une vue du graphe n'a ni entité ni relation : rien n'est attaché à ses morceaux (181 vues, 28.11.2026)."""
+    avant, neuf = _v(entites=[], relations=[]), _v(texte="un autre texte", entites=[], relations=[])
+    assert pc.ecart(pc.parties(avant), pc.parties(neuf)) == ("texte", [], [])
+    ep, bilan, _ = _passage(tmp_path, avant, faux)
+    ep.verser({**neuf, "nature": "vue"}, {})
+    assert faux.noms() == ["ingest_document"] and bilan["texte_seul"] == 1 and not bilan.get("lot_seul")
+    plan = cc.plan_du_passage({"inchanges": 10, "remplaces": 181, "texte_seul": 181}, {}, (2, 160, 0))
+    assert plan["effacements"] == 0 and plan["ecrits"] == 181 and plan["texte_seul"] == 181
+
+
 def test_sans_parties_connues_le_document_se_refait():
     assert pc.ecart(None, pc.parties(_v())) == ("refaire", [], [])
 

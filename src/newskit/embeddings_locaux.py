@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import signal
 import sqlite3
 import sys
@@ -147,6 +148,16 @@ def main() -> int:
     if a.semer_seulement:
         print(f"mémoire des vecteurs : {memoire.semer(a.semer)} pris à {a.semer.name}", flush=True)
         return 0
+    compte = {"demandes": 0, "calcules": 0}
+
+    # L'appelant arrête l'encodeur par SIGTERM, qui tue Python sans passer par `finally` : le compte du passage ne
+    # s'écrivait jamais (28.11.2026, passage d'un graphe d'ingénierie : aucune ligne « vecteurs : … » au journal).
+    # Écrit sans passer par le tampon de `print` : un signal reçu pendant une écriture le trouverait occupé.
+    def arreter(*_):
+        os.write(1, f"vecteurs : {compte['demandes']} demandés, {compte['calcules']} calculés\n".encode())
+        os._exit(0)
+
+    signal.signal(signal.SIGTERM, arreter)
     print(f"encodeur {modele}, dimension {dim}, http://127.0.0.1:{a.port}/v1", flush=True)
     if memoire and a.semer:
         # Après l'annonce, hors du chemin des demandes : semer un grand cerveau prend des minutes sur un disque lent.
@@ -154,7 +165,6 @@ def main() -> int:
             target=lambda: print(f"mémoire des vecteurs : {memoire.semer(a.semer)} pris à {a.semer.name}", flush=True),
             daemon=True,
         ).start()
-    compte = {"demandes": 0, "calcules": 0}
 
     class Compteur:
         def embed(self, liste):
@@ -179,13 +189,7 @@ def main() -> int:
         def log_message(self, *args):
             pass
 
-    # L'appelant arrête l'encodeur par SIGTERM, qui tue Python sans passer par `finally` : le compte du passage ne
-    # s'écrivait jamais (28.11.2026, passage d'un graphe d'ingénierie : aucune ligne « vecteurs : … » au journal).
-    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
-    try:
-        ThreadingHTTPServer(("127.0.0.1", a.port), Service).serve_forever()
-    finally:
-        print(f"vecteurs : {compte['demandes']} demandés, {compte['calcules']} calculés", flush=True)
+    ThreadingHTTPServer(("127.0.0.1", a.port), Service).serve_forever()
     return 0
 
 

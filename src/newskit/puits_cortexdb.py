@@ -786,8 +786,8 @@ def versement_d_une_fiche(
     v["sources"] = empreinte_des_sources(
         "fiche",
         source,
-        {k: str(entete[k]) for k in ("title", "author", *ENTETE_VERSEE) if entete.get(k) not in (None, "")},
-        corps,
+        chemin.read_text(encoding="utf-8", errors="replace"),  # le fichier entier : en-tête, texte, titres (couche 1)
+        corps,  # le texte qui entre au cerveau : celui de la fiche, ou sa notice selon les droits
         lot or None,
         "couche 1" if couche1 is not None else "sans couche 1",
     )
@@ -1127,9 +1127,10 @@ FORME = 1
 
 
 def empreinte_des_sources(nature: str, *sources) -> str:
-    """L'empreinte de ce dont un document est tiré : pour une fiche, son chemin, les champs de son en-tête qui suivent
-    le document, le texte qui entre au cerveau, son lot de couche 2 et la présence de sa couche 1 ; pour une synthèse,
-    son libellé, ses phrases et ses preuves. Le code qui fabrique le versement n'y entre pas."""
+    """L'empreinte de ce dont un document est tiré : pour une fiche, son chemin, son fichier, le texte qui entre au
+    cerveau, son lot de couche 2 et la présence de sa couche 1 ; pour une synthèse, son libellé, ses phrases et ses
+    preuves. Le code qui fabrique le versement n'y entre pas. Les sources sont prises large : une source qui change
+    sans changer le contenu fabriqué ne fait rien réécrire (`juger`)."""
     import hashlib  # noqa: PLC0415
 
     h = hashlib.sha256(f"forme {FORME} {nature}".encode())

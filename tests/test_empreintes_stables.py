@@ -148,13 +148,14 @@ def test_sources_et_contenu_changes_le_document_se_reecrit(versements):
     assert (bilan["migres"], bilan["remplaces"], bilan["inchanges"]) == (0, 1, 0)
 
 
-def test_les_sources_d_une_fiche_suivent_son_texte_son_en_tete_verse_et_son_lot(versements, tmp_path):
+def test_les_sources_d_une_fiche_suivent_son_fichier_et_son_lot(versements, tmp_path):
     base = versements["fiche sans lot"]["sources"]
     assert versements["fiche avec lot et couche 1"]["sources"] != base  # le lot et la couche 1
     p = tmp_path / FICHE
     texte = p.read_text(encoding="utf-8")
     p.write_text(texte.replace('date: "2026-11-18"', 'date: "2026-11-18"\nhors_document: "x"'), encoding="utf-8")
-    assert pc.versement_d_une_fiche(FICHE, None, None, None, None, tmp_path)["sources"] == base  # champ non versé
+    v = pc.versement_d_une_fiche(FICHE, None, None, None, None, tmp_path)  # un champ que le document ne porte pas
+    assert v["sources"] != base and pc.juger(pc.empreinte(versements["fiche sans lot"]), v)[0] == "migres"
     p.write_text(texte.replace("Le texte", "Un autre texte"), encoding="utf-8")
     assert pc.versement_d_une_fiche(FICHE, None, None, None, None, tmp_path)["sources"] != base
     p.write_text(texte.replace("2026-11-18", "2026-11-19"), encoding="utf-8")

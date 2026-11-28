@@ -7,6 +7,7 @@ passage interrompu reprenne où il était."""
 from __future__ import annotations
 
 import json
+import re
 import types
 
 import pytest
@@ -106,6 +107,14 @@ def servi(poste, monkeypatch):  # noqa: F811
             cc, interdit, lambda *a, _n=interdit, **k: pytest.fail(f"{_n} : rien ne se copie ni ne s'ouvre")
         )
     monkeypatch.setattr(cc, "elaguer_journal", lambda c: pytest.fail("la base est ouverte par le serveur"))
+    monkeypatch.setattr(cc, "elaguer_historique", lambda c: pytest.fail("la base est ouverte par le serveur"))
+    poste.outils = []
+
+    def outil(serveur, nom, args):
+        poste.outils.append((serveur.adresse, serveur.jeton, nom, args))
+        return {"nodes": 5, "edges": 7, "triples": 0}
+
+    monkeypatch.setattr(cc, "appeler_outil", outil)
     return poste
 
 
@@ -144,7 +153,24 @@ def test_des_morceaux_sans_vecteur_se_reparent_par_le_serveur_vivant(servi, monk
     monkeypatch.setattr(cc, "appeler_outil", outil)
     servi.compte = {"inchanges": 10, "ajoutes": 1}
     bilan = cc.construire("g")
-    assert appels == [("127.0.0.1:1", "cle", "vector_dimension_repair")] and bilan["vecteurs_encodes"] == 2
+    assert appels[0] == ("127.0.0.1:1", "cle", "vector_dimension_repair") and bilan["vecteurs_encodes"] == 2
+
+
+def test_l_historique_s_elague_par_le_serveur_vivant_et_le_bilan_le_dit(servi):
+    servi.compte, servi.duree = {"inchanges": 10, "ajoutes": 1, "sans_lecture": 8}, 5.0
+    bilan = cc.construire("g")
+    ((adresse, jeton, nom, args),) = servi.outils
+    assert (adresse, jeton, nom) == ("127.0.0.1:1", "cle", "vacuum_graph")
+    assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", args["before"]) and "dry_run" not in args
+    assert bilan["historique_elague"] == 12 and bilan["sans_lecture"] == 8
+
+
+def test_un_elagage_refuse_ne_defait_pas_le_passage(servi, monkeypatch, capsys):
+    monkeypatch.setattr(cc, "appeler_outil", lambda *a: (_ for _ in ()).throw(RuntimeError("vacuum_graph : inconnu")))
+    servi.compte = {"inchanges": 10, "ajoutes": 1}
+    bilan = cc.construire("g")
+    assert bilan["historique_elague"] is None and bilan["publie"]
+    assert "historique non élagué" in capsys.readouterr().err
 
 
 def test_sans_serveur_vivant_la_nuit_passe_sur_une_copie(poste):  # noqa: F811

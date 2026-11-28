@@ -621,6 +621,19 @@ def appeler_outil(serveur: Serveur, nom: str, args: dict) -> dict:
     return json.loads(r.stdout or "{}")
 
 
+def elaguer_historique_servi(vivant) -> int | None:
+    """L'entretien d'un cerveau que le serveur tient ouvert : les versions closes de l'historique du graphe s'effacent
+    par le serveur (`vacuum_graph`, la même purge qu'`elaguer_historique` sur un fichier fermé). Rend le nombre de
+    lignes effacées, None si le serveur a refusé : le passage reste bon, le bilan le dit. Le journal des changements,
+    lui, est tenu par le serveur ouvert (7 jours ou 500 000 lignes au plus, élagué chaque heure)."""
+    try:
+        r = appeler_outil(vivant, "vacuum_graph", {"before": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
+    except Exception as e:  # noqa: BLE001 — l'entretien ne défait pas un passage écrit
+        print(f"  historique non élagué : {str(e)[-300:]}", file=sys.stderr)
+        return None
+    return sum(int(r.get(k) or 0) for k in ("nodes", "edges", "triples"))
+
+
 def effacer(cerveau: Path) -> None:
     for suffixe in ("", "-wal", "-shm"):
         Path(str(cerveau) + suffixe).unlink(missing_ok=True)
@@ -1061,8 +1074,8 @@ def _dans_le_servi(
 ) -> dict:
     """Le passage de la nuit dans le cerveau servi : le puits écrit par la clé d'écriture du serveur vivant, le relevé
     suit chaque écriture (`--releve`). Rien n'est copié, ouvert ni publié. Le contrôle des vecteurs se lit ensuite dans
-    le cerveau ; des morceaux à encoder se réparent par le même serveur. Le journal et l'historique ne s'élaguent pas
-    ici : le serveur tient la base ouverte."""
+    le cerveau ; des morceaux à encoder se réparent par le même serveur, qui efface aussi les versions closes de
+    l'historique (`elaguer_historique_servi`) et tient lui-même son journal des changements."""
     from newskit import config_sources as cfg  # noqa: PLC0415
 
     adresse, jeton = ecriture
@@ -1075,8 +1088,8 @@ def _dans_le_servi(
     versement = json.loads(r.stdout.strip().splitlines()[-1])
     octets = 4 * int(precedent["dimension"]) + 4
     fin, encodes = controle(cible, octets), 0
+    vivant = SimpleNamespace(adresse=adresse, jeton=jeton)
     if fin["a_encoder"]:
-        vivant = SimpleNamespace(adresse=adresse, jeton=jeton)
         encodes = reparer_jusqu_au_bout(
             lambda: int(
                 appeler_outil(vivant, "vector_dimension_repair", {"dry_run": False, "batch_size": 64})
@@ -1102,15 +1115,19 @@ def _dans_le_servi(
         **fin,
         **comptes_du_versement(versement),
         **({"forme_d_avant": versement["forme_d_avant"]} if versement.get("forme_d_avant") else {}),
+        "sans_lecture": versement.get("sans_lecture", 0),  # fiches tenues par leurs témoins de fichiers
         "vecteurs_repris": 0,
         "vecteurs_encodes": encodes,
         "duree_s": round(time.time() - t0, 1),
     }
+    passage_s = bilan["duree_s"]  # la mesure du passage ne compte pas l'entretien qui suit
+    bilan["historique_elague"] = elaguer_historique_servi(vivant)
+    bilan["duree_s"] = round(time.time() - t0, 1)
     bilan.update(
         plan=plan,
         prevu_s=prevu,
         ecart_au_plan=ecart_au_plan(prevu, bilan["duree_s"]),
-        mesures=mesures_apres(mesures, "en_place", versement, bilan["duree_s"], version, servi=True),
+        mesures=mesures_apres(mesures, "en_place", versement, passage_s, version, servi=True),
     )
     if (bilan["ecart_au_plan"] or 0) > DEPASSEMENT:
         print(

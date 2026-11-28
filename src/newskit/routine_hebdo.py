@@ -1722,7 +1722,8 @@ def main() -> int:
     # modifiées, par Claude (abonnement). Non bloquante — sans Claude Code ou
     # sans réseau, les fiches restent en retard et le rapport le dit — mais
     # avant la composition, pour que les nouveaux lots entrent dans le graphe.
-    # Couche 2 et structure des titres par graphe, pour ceux qui ont des fiches
+    # Couche 2 par graphe, pour ceux qui ont des fiches. La structure des titres se lit fiche par fiche au versement
+    # (`puits_cortexdb.structure_de`) : structure.json, que rien ne lisait, ne s'écrit plus (28.11.2026).
     # denses (graphe financier depuis le 27.09.2026). Sans cette étape, un clone
     # neuf compose un graphe amputé de 1 500 nœuds sans le dire.
     for g in graphes:
@@ -1750,13 +1751,8 @@ def main() -> int:
             delai=max(3600, min(a_extraire, args.plafond or a_extraire) * 120 + 600),
             modele=True,
         )
-        ok, _ = lancer(
-            j, f"structure des titres{etiquette}", ["scripts/extraire_structure.py", "--graphe", g], garder=1
-        )
         # Le journal des événements de veille (NEWSKIT.md, N3) : auteurs nouveaux, fiches d'auteurs connus.
         lancer(j, f"journal des événements{etiquette}", ["scripts/evenements.py", "--graphe", g], garder=1)
-        if not ok:
-            j.signal(f"structure des titres{etiquette} non produite : le graphe est composé sans elle")
     for g in graphes:
         etiquette = "" if g == cfg.GRAPHE_PRINCIPAL else f" ({g})"
         # Les doublons de notions (traduction, sigle, variante) : candidats par l'encodeur local, tranchés par Sonnet,

@@ -147,6 +147,16 @@ def test_sans_parties_connues_le_document_se_refait():
     assert pc.ecart(None, pc.parties(_v())) == ("refaire", [], [])
 
 
+def test_une_vue_aux_parties_inconnues_se_reverse_sans_effacement(tmp_path, faux):
+    """Une vue n'a jamais de lot : le premier passage après la mise en service ne l'efface pas non plus."""
+    neuf = _v(texte="un autre texte", entites=[], relations=[])
+    assert pc.ecart(None, pc.parties(neuf), jamais_de_lot=True) == ("texte", [], [])
+    assert pc.ecart(None, pc.parties(_v()), jamais_de_lot=True) == ("refaire", [], [])
+    ep, bilan, _ = _passage(tmp_path, None, faux)
+    ep.verser({**neuf, "nature": "vue"}, {})
+    assert faux.noms() == ["ingest_document"] and bilan["texte_seul"] == 1
+
+
 # --- le passage -------------------------------------------------------------------------------------------------------
 
 

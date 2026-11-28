@@ -1322,7 +1322,7 @@ def parties(v: dict) -> dict:
     }
 
 
-def ecart(avant: dict | None, apres: dict) -> tuple[str, list[str], list[str]]:
+def ecart(avant: dict | None, apres: dict, jamais_de_lot: bool = False) -> tuple[str, list[str], list[str]]:
     """Ce qu'un document changé demande, d'après ses parties au cerveau et celles du jour :
     - ("lot", entités, relations) : le document est le même et rien n'a quitté son lot ; seules ces entités et ces
       relations, neuves ou modifiées, s'écrivent. Ni effacement, ni versement du texte, ni vecteur ;
@@ -1333,7 +1333,9 @@ def ecart(avant: dict | None, apres: dict) -> tuple[str, list[str], list[str]]:
       (`delete_document_graph`) : le document est effacé et reversé, ses vecteurs repris de la mémoire de l'encodeur
       pour chaque morceau dont le texte n'a pas changé."""
     if not avant:
-        return "refaire", [], []
+        # `jamais_de_lot` : une vue du graphe n'a jamais porté d'entité ni de relation ; ses parties au cerveau
+        # n'ont pas à être connues pour savoir que rien n'est attaché à ses morceaux.
+        return ("texte" if jamais_de_lot and not (apres["e"] or apres["r"]) else "refaire"), [], []
     if avant["d"] != apres["d"]:
         # Un document sans entité ni relation, avant comme après (une vue du graphe) : rien n'est attaché à ses
         # morceaux, CortexDB le réécrit sous les mêmes identifiants et retire les morceaux en trop.
@@ -1469,7 +1471,7 @@ class EnPlace:
         self.classer(classe, nature)
         quoi, entites, relations = "refaire", [], []
         if classe == "remplaces" and self.parties:
-            quoi, entites, relations = ecart(self.parties.lire(ident, ancienne), du_jour)
+            quoi, entites, relations = ecart(self.parties.lire(ident, ancienne), du_jour, nature == "vue")
         if quoi != "refaire":  # compté parmi les remplacés, et à part : le plan n'y compte pas d'effacement
             self.bilan[f"{quoi}_seul"] = self.bilan.get(f"{quoi}_seul", 0) + 1
         if self.compter:

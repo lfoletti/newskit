@@ -5,7 +5,7 @@ Aucun appel de modèle de langage, aucune dépendance hors bibliothèque standar
 Le corpus livre déjà ses arêtes (frontmatter, liens sortants, manifestes) ; ce
 script les récolte telles quelles, avec la provenance exacte de chacune.
 
-Sortie : graphe/squelette.json, au format d'extraction (celui de graphify, voir composition)
+Sortie : graphe/squelette.json, au format d'extraction (celui de graphify)
     {"nodes": [{id, label, file_type, source_file, ...}],
      "edges": [{source, target, relation, confidence, source_file, ...}]}
 

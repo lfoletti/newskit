@@ -18,7 +18,7 @@ Cette routine fait donc l'étage automatique, et **signale** ce qui reste à fai
     validation du contrat de fiche          — bloquante
     couche 1 du graphe                      — bloquante
     contrôle de fraîcheur                   — bloquant
-    composition du graphe, puis la carte
+    versement au cerveau (le graphe), puis la carte
     commit, uniquement si tout est passé, puis envoi au dépôt distant
     résumé par courriel, dans tous les cas, arrêt bloquant compris
 
@@ -386,8 +386,8 @@ def rubriques_du_graphe(j: Journal, g: str, etiquette: str = "") -> bool:
 
 
 def tendances(j: Journal, g: str, etiquette: str = "") -> bool:
-    """Après la composition : les tendances d'un graphe qui les déclare (`tendances: {jours, max}`, tendances.py), lues
-    du graphe composé, sans appel au modèle. Rend vrai si l'étape a été lancée."""
+    """Les tendances d'un graphe qui les déclare (`tendances: {jours, max}`, tendances.py), lues du graphe du
+    cerveau, sans appel au modèle. Rend vrai si l'étape a été lancée."""
     from newskit import tendances as td  # noqa: PLC0415
 
     if td.declaration(cfg.graphe_declare(g).get("tendances")) is None:
@@ -1124,7 +1124,7 @@ PLAFOND_NOTIONS_RAPPORT = 40  # nouvelles notions nommées en tête du rapport, 
 
 def noter_passage_inclus(graphe: str, v: dict, par: str, date: str | None = None) -> None:
     """Une ligne d'historique dans le rapport d'un graphe inclus (graphe/<nom>/ROUTINE.md), écrite par la routine du
-    graphe qui l'inclut et le recompose : un graphe financier recompose un graphe de trading quantitatif chaque matin et n'écrivait que son propre rapport,
+    graphe qui l'inclut et le traite : un graphe financier traite un graphe de trading quantitatif chaque matin et n'écrivait que son propre rapport,
     un graphe de trading quantitatif restait affiché « dernier passage 06.10 » sur la page (porteur, 15.10.2026). Le rapport d'un graphe financier n'est
     pas cloné sur le serveur : la date doit vivre dans le dossier du graphe servi. L'en-tête est créé s'il manque."""
     date = date or time.strftime("%Y-%m-%d %H:%M")
@@ -1458,7 +1458,7 @@ def main() -> int:
     ap.add_argument(
         "--graphe",
         help="passage limité à un graphe du registre : ses sources, sa couche 1, "
-        "sa couche 2, sa composition, son rapport (graphe/<nom>/ROUTINE.md)",
+        "sa couche 2, son cerveau, son rapport (graphe/<nom>/ROUTINE.md)",
     )
     args = ap.parse_args()
 
@@ -1506,7 +1506,7 @@ def main() -> int:
     debut_passage = time.strftime("%Y-%m-%d %H:%M:%S")  # borne basse du registre des coûts pour ce passage
     j.dire(f"Routine du graphe {seul or cfg.GRAPHE_PRINCIPAL} — {debut_passage[:16]}")
     # Un graphe qui en inclut d'autres les traite d'abord, dans le même passage : un graphe financier collecte,
-    # extrait et compose un graphe de trading quantitatif, puis se compose par-dessus (04.10.2026). Un seul daemon, un ordre sûr.
+    # extrait un graphe de trading quantitatif, puis se traite par-dessus (04.10.2026). Un seul daemon, un ordre sûr.
     graphes = [*cfg.graphes_inclus(seul), seul] if seul else [cfg.GRAPHE_PRINCIPAL]
     for g_ in graphes:  # un graphe neuf n'a pas encore de dossier (témoin, N4, 06.11.2026)
         cfg.chemins_du_graphe(g_)["base"].mkdir(parents=True, exist_ok=True)
@@ -1523,7 +1523,7 @@ def main() -> int:
         )
 
     # --- Collecte, non bloquante : un site injoignable ne doit pas empêcher
-    #     de valider et de recomposer ce qui est déjà là.
+    #     de valider et de verser ce qui est déjà là.
     # Les sessions qu'un script sait ouvrir (Ghost : lien par courriel, boîte dédiée)
     # sont éprouvées avant la collecte, et rouvertes si elles ne passent plus.
     # Non bloquant : sans boîte configurée, la collecte se fait sans session et le dit.
@@ -1754,7 +1754,7 @@ def main() -> int:
     for g in graphes:
         etiquette = "" if g == cfg.GRAPHE_PRINCIPAL else f" ({g})"
         # Les doublons de notions (traduction, sigle, variante) : candidats par l'encodeur local, tranchés par Sonnet,
-        # gardés dans alias.json et appliqués par la composition qui suit (fondre_doublons.py, 09.10.2026). Ils se
+        # gardés dans alias.json et appliqués au cerveau par le versement (fondre_doublons.py, 09.10.2026). Ils se
         # lisent du cerveau tel qu'il est (K3, 27.11.2026).
         if doublons_a_lire(g) and not inactive(j, g, "alias", f"doublons de notions{etiquette}"):
             lancer(
@@ -1902,7 +1902,7 @@ def main() -> int:
                 modele=True,
             )
 
-    # Le cerveau CortexDB vient après tout ce qu'il verse : lots, composition, index, pyramide et cartes du jour. Construit
+    # Le cerveau CortexDB vient après tout ce qu'il verse : lots, index, pyramide et cartes du jour. Construit
     # avant la pyramide jusqu'au 02.11.2026, il publiait chaque nuit les synthèses de la veille.
     for g in graphes:
         cerveau_cortexdb(j, g, "" if g == cfg.GRAPHE_PRINCIPAL else f" ({g})")
@@ -1962,7 +1962,7 @@ def main() -> int:
 
     # Les questions récentes du banc reposées au graphe seul, chaque nuit où le graphe, sa pyramide ou ses cartes ont
     # changé (porteur, 10.10.2026 : « la repose devrait faire partie de la routine, après la mise à jour du graphe et des
-    # cartes ») : le chiffre publié « Graphe » suit la composition de la nuit ; « LLM seul » et « LLM + web » mesurent le
+    # cartes ») : le chiffre publié « Graphe » suit le cerveau de la nuit ; « LLM seul » et « LLM + web » mesurent le
     # modèle et attendent le renouvellement. banc.py ne repose rien à un graphe inchangé, ni à un banc de l'ancienne
     # méthode. Coût mesuré le 10.10.2026 sur un graphe de conformité : 50 questions, Opus par la pyramide, de l'ordre de 2 à 3 $.
     for g in graphes:

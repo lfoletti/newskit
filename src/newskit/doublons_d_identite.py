@@ -7,7 +7,7 @@ canonique, même identifiant arXiv, même DOI ; `fiche.cles_d_identite`). CHANTI
     doublons_d_identite.py --manifestes    retire des manifestes de flux les entrées dont la fiche porte un autre article
 
 La fiche gardée est lue par tous les graphes qui lisaient les autres (sinon un graphe perdrait le document), puis
-déjà extraite (son lot de couche 2 reste valable ; celui d'une fiche retirée tombe à la composition, `lot_orphelin`),
+déjà extraite (son lot de couche 2 reste valable ; celui d'une fiche retirée n'est plus versé, et son document quitte le cerveau),
 puis la plus ancienne (date, collecte, chemin). Entre versions de langue d'un article (clé `article:`), la française
 passe d'abord, puis l'anglaise. Un groupe sans telle fiche n'est pas fondu : il est dit, à trancher.
 """

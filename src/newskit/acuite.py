@@ -145,7 +145,7 @@ def corroboration(G) -> dict:
 
 
 def actualite(G) -> dict | None:
-    """Ce que les textes de référence disent du présent des notions (diachronie.py, posé à la composition) : notions
+    """Ce que les textes de référence disent du présent des notions (diachronie.py, posé au chargement du cerveau) : notions
     attestées par un texte de référence, part attestée par une version en vigueur, notions à lire comme périmées
     (version remplacée seulement), notions évoluant entre deux versions. None sans texte de référence."""
     c = {"reference": 0, "en_vigueur": 0, "remplacee_seulement": 0, "evolue": 0}

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Le déversoir vers CortexDB (pilote, CHANTIER_PILOTE_CORTEXDB.md, 22.10.2026) : le moteur garde la veille et
+"""Le déversoir vers CortexDB (né du pilote du 22.10.2026, CHANTIER_PILOTE_CORTEXDB.md ; la voie normale depuis K3) : le moteur garde la veille et
 l'extraction, CortexDB stocke et sert. Un lot de la couche 2 et sa fiche deviennent un document (découpé en morceaux par
 CortexDB, sans extracteur), des entités rattachées à ces morceaux et des relations qui portent leur provenance. Aucun
 appel au modèle : ce qui a été extrait et payé se verse tel quel.
@@ -148,7 +148,7 @@ CHAMPS_NOEUD_SQUELETTE = {
     "titre_fr": _EN_TETE,
     "resume_fr": _EN_TETE,
     "complement_fr": _EN_TETE,
-    "label_fr": "hors classe : affichage en français, posé à la composition d'après la table du graphe (francais.py)",
+    "label_fr": "hors classe : affichage en français, posé au chargement du cerveau d'après la table du graphe (francais.py)",
 }
 CHAMPS_NOEUD_AST = {
     "id": "identifiant de l'entité (PREFIXE_TITRE + empreinte) et métadonnée newskit_id",

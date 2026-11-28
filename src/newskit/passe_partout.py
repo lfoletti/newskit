@@ -13,7 +13,7 @@ AI) et entraient comme preuves et comme passages.
     python3 -m newskit.passe_partout --graphe <graphe> --etat     # ce qui est écrit, par source
     python3 -m newskit.passe_partout --graphe <graphe> --montrer 12
 
-Déterministe, sans appel au modèle ; relancé par la routine après chaque composition. Les textes de référence (articles de
+Déterministe, sans appel au modèle ; relancé par la routine à chaque passage. Les textes de référence (articles de
 loi) ne sont pas comptés : leurs répétitions sont de la substance (formules finales d'un règlement)."""
 
 from __future__ import annotations

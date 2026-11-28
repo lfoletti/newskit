@@ -10,7 +10,7 @@ et un graphe de conformité), mais générique. Pour chaque source nommée :
        valable — l'empreinte suit le texte de la fiche, pas le domaine ;
     3. rien n'est effacé dans le graphe de départ : il garde ses lots, son historique, et ce qu'on ne déplace pas.
 
-La couche 1, le contrôle de fraîcheur, la composition et la pyramide du graphe d'accueil se refont à sa routine suivante
+La couche 1, le contrôle de fraîcheur, le versement au cerveau et la pyramide du graphe d'accueil se refont à sa routine suivante
 (ou à la main : newskit.routine_hebdo --graphe <vers> --sans-collecte).
 
     python3 -m newskit.deplacer_sources --de <graphe> --vers <graphe> --sources <cle1>,<cle2>            # à blanc

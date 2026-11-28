@@ -2375,7 +2375,7 @@ def _sources_html(s: dict, x: dict) -> str:
 
 
 def libelle_affiche(x: dict) -> str:
-    """Le libellé qu'on montre : le français quand la composition l'a posé (francais.py, 03.11.2026)."""
+    """Le libellé qu'on montre : le français quand le chargement du cerveau l'a posé (francais.py, 03.11.2026)."""
     return str(x.get("label_fr") or x["label"])
 
 

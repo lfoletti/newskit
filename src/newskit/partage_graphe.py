@@ -12,7 +12,7 @@ inclus gardent leurs fiches, leurs lots et leurs routines.
 Ce module porte aussi les trois dédoublonnages de la fusion qui se font sans modèle :
 - deux fiches d'une même adresse normalisée, ou d'un même corps, n'en font qu'une, la plus ancienne ;
 - les tables d'alias des graphes inclus se fondent en une, chaînes résolues, désaccords listés ;
-- les restes de page devenus notions (« Read Next », « Authors ») sortent du graphe composé.
+- les restes de page devenus notions (« Read Next », « Authors ») sortent du graphe au chargement du cerveau.
 
     python3 -m newskit.partage_graphe --graphe <nom> --bilan     # destinations, doublons, alias : rien d'écrit
     python3 -m newskit.partage_graphe --graphe <nom> --alias     # écrit graphe/<nom>/alias.json (table fondue)

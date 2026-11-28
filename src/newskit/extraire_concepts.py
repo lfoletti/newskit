@@ -19,7 +19,7 @@ signalée la semaine suivante ; rien n'est marqué fait qui ne l'est pas.
 Les conventions sont celles des douze lots : concepts en `concept_<slug>`,
 sans préfixe de fichier, pour qu'un concept vu dans deux fiches soit un seul
 nœud ; la fiche elle-même sous son identifiant de squelette, pour que la
-composition la fonde dans la couche 1 ; relations et niveaux de confiance du
+versement la fonde dans la couche 1 ; relations et niveaux de confiance du
 schéma ; le raisonnement (pourquoi) en attribut `rationale` du concept.
 
 Usage :
@@ -476,7 +476,7 @@ def normaliser_extraction(ext: dict, chemin: Path, champs: dict, corps: str | No
                 ecartes.append(f"rationale de {nid} sans extrait attesté : {str(n.get('evidence') or '')[:80]}")
         noeuds.setdefault(nid, noeud)
     # La fiche elle-même, comme dans les douze lots : le validateur du schéma
-    # exige que chaque extrémité d'arête soit un nœud du lot, et la composition
+    # exige que chaque extrémité d'arête soit un nœud du lot, et le versement
     # fond ce nœud dans celui du squelette (« sur une fiche, le squelette fait foi »).
     fiche_noeud = {
         "id": fid,

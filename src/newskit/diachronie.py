@@ -358,7 +358,7 @@ def etat(graphe: str) -> None:
                 c["evolue"] += 1
                 evoluent.append(ig._label(G, n))
     if not c["notions"]:
-        print("  (graphe composé avant la diachronie : recomposer pour poser `actualite` sur les notions)")
+        print("  (aucune notion ne porte `actualite` : le chargement du cerveau la pose, `graphe_cerveau.annoter`)")
         return
     print(
         f"\nNotions datées : {c['notions']} ; attestées par un texte de référence : {c['reference']}, dont en vigueur "

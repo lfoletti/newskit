@@ -1164,7 +1164,7 @@ def juger(questions: list[dict], reponses: dict[int, dict], delai: int) -> dict[
 
 def rejuger(graphe: str, redemander: tuple[str, ...] = ()) -> dict | None:
     """Rejuge les réponses gardées du dernier banc, sans les redemander (après un changement du juge).
-    `redemander` : les conditions à reposer d'abord — « graphe » après une recomposition du graphe."""
+    `redemander` : les conditions à reposer d'abord — « graphe » après un changement du cerveau."""
     p = cfg.chemins_du_graphe(graphe)["base"] / "banc.json"
     r = json.loads(p.read_text(encoding="utf-8")) if p.exists() else None
     if not r:
@@ -1214,7 +1214,7 @@ def etat_du_graphe(graphe: str) -> str:
 
 def reposer_recentes(graphe: str) -> dict | None:
     """Repose au graphe seul les questions récentes du banc agnostique (COMPAREES), rejuge ces seules réponses et
-    recompte : le chiffre publié « Graphe » suit la composition de la nuit (porteur, 10.10.2026 : « la repose devrait
+    recompte : le chiffre publié « Graphe » suit le cerveau de la nuit (porteur, 10.10.2026 : « la repose devrait
     faire partie de la routine, après la mise à jour du graphe et des cartes »). « LLM seul » et « LLM + web » sont
     gardées : elles mesurent le modèle, pas le graphe, et attendent le renouvellement (`renouveler_jours`). Rien n'est
     reposé si le graphe, sa pyramide et ses cartes n'ont pas changé depuis la dernière pose (`graphe_repose_etat`) ;
@@ -1274,7 +1274,7 @@ def reposer_recentes(graphe: str) -> dict | None:
         )
         return None
     p.write_text(json.dumps(r, ensure_ascii=False, indent=1), encoding="utf-8")
-    archiver(graphe, r, "questions récentes reposées : graphe, après la composition de la nuit")
+    archiver(graphe, r, "questions récentes reposées : graphe, après le passage de la nuit")
     a, b = avant, r["conditions"]["graphe"]
     pc = lambda x, k: round((x.get(k) or 0) * 100)  # noqa: E731
     print(

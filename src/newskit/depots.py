@@ -23,7 +23,7 @@ Usage :
     python3 -m newskit.depots              # ingère ce qui attend, écrit, envoie un courriel s'il y a eu du neuf
     python3 -m newskit.depots --montrer    # ce qui attend et la mémoire des sources, sans rien faire
     python3 -m newskit.depots --etat       # la mémoire des sources
-    python3 -m newskit.depots --suivre     # ingère, puis extrait et recompose aussitôt les graphes touchés
+    python3 -m newskit.depots --suivre     # ingère, puis extrait et verse aussitôt au cerveau des graphes touchés
                                            # (daemon des dépôts, toutes les dix minutes)
 """
 
@@ -414,7 +414,7 @@ def ingerer(depot: dict, m: dict, aujourdhui: str) -> tuple[str, str]:
 def suivre() -> list[str]:
     """Le passage court qui suit un dépôt : le lien annoncé est dans le graphe sans attendre la routine du matin.
 
-    Pour chaque graphe qui vient de recevoir une fiche : extraction des seules dernières arrivées, recomposition,
+    Pour chaque graphe qui vient de recevoir une fiche : extraction des seules dernières arrivées, versement au cerveau,
     carte, commit et envoi (`routine_hebdo.py --sans-collecte --plafond n`). Puis le serveur en ligne est
     prié de se mettre à jour tout de suite, au lieu d'attendre son heure. Une routine en cours fait attendre."""
     lignes = []
@@ -433,7 +433,7 @@ def suivre() -> list[str]:
         lignes.append(
             f"  {graphe} : {n} fiche(s) "
             + (
-                "extraite(s), graphe recomposé et envoyé"
+                "extraite(s), versée(s) au cerveau et envoyée(s)"
                 if fait
                 else f"non intégrée(s) — passage court en échec (code {r.returncode}), "
                 "elles passeront à la routine du matin"

@@ -1319,21 +1319,18 @@ def dossiers_du_graphe(nom: str, propres: bool = False) -> list[str]:
 
 
 def chemins_du_graphe(nom: str) -> dict[str, Path]:
-    """Où un graphe écrit : squelette, graphe, statistiques, carte, lots de couche 2,
-    structure des titres, rapport de routine et nouveautés du dernier passage.
+    """Où un graphe écrit : squelette, carte, lots de couche 2, rapport de routine et nouveautés du dernier passage.
+    Le graphe lui-même est son cerveau CortexDB (`graphe_cerveau`).
 
-    Le principal garde ses chemins historiques (ROUTINE.md à la racine, structure
-    dans graphify-out/) ; un autre graphe a tout sous graphe/<nom>/.
+    Le principal garde ses chemins historiques (ROUTINE.md à la racine) ; un autre graphe a tout sous graphe/<nom>/.
     """
     principal = nom == GRAPHE_PRINCIPAL
     base = RACINE / "graphe" if principal else RACINE / "graphe" / nom
     return {
         "base": base,
         "squelette": base / "squelette.json",
-        "stats": base / "graphe_stats.md",
         "carte": base / "carte.md",
         "couche2": base / "couche2",
-        "structure": (RACINE / "graphify-out" / ".graphify_ast.json") if principal else base / "structure.json",
         "rapport": (RACINE / "ROUTINE.md") if principal else base / "ROUTINE.md",
         "nouveautes": base / "nouveautes.json",
         "muettes_md": base / "sources_muettes.md",

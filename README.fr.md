@@ -19,7 +19,7 @@ Pour des développeurs qui ont déjà Claude Code : chaque appel au modèle pas
 Tout vit dans le dossier du média, en fichiers ordinaires :
 
 - **Des fiches** : un fichier Markdown par article collecté, sous `sources/`, avec son titre, son auteur, sa date et son adresse.
-- **Le graphe** : `graphe/<nom>/graphe.json`, sa carte (`carte.md`, les grands thèmes et leurs notions) et le bilan de chaque passage (`ROUTINE.md`).
+- **Le graphe** : son cerveau CortexDB (`cache/cortexdb/<nom>.db`), sa carte (`carte.md`, les grands thèmes et leurs notions) et le bilan de chaque passage (`ROUTINE.md`).
 - **Des réponses sourcées** : `newskit query` cherche dans le graphe sans appel au modèle et donne, pour chaque réponse, la fiche et la ligne qui l'attestent.
 - **Un fil et une lettre** : des billets courts sur les derniers articles (`fil.json`) et une lettre du graphe, envoyée par votre propre module de diffusion (`diffusion:` dans `config.yaml`).
 
@@ -147,7 +147,7 @@ Chaque appel au modèle passe par votre abonnement et compte dans ses limites d'
 
 Newskit s'appuie sur :
 
-- **[networkx](https://networkx.org)** et **[rapidfuzz](https://github.com/rapidfuzz/RapidFuzz)**, installés avec le paquet. Newskit lit lui-même la structure des documents, valide chaque extraction contre le schéma, compose le graphe et le découpe en communautés, avec du code repris de [graphify](https://github.com/Graphify-Labs/graphify) (MIT).
+- **[networkx](https://networkx.org)**, installé avec le paquet. Newskit lit lui-même la structure des documents, valide chaque extraction contre le schéma, la verse au cerveau et découpe le graphe en communautés, avec du code repris de [graphify](https://github.com/Graphify-Labs/graphify) (MIT).
 - **[trafilatura](https://trafilatura.readthedocs.io)**, installé avec le paquet. Extraction du texte principal des pages web.
 - **[pytest](https://pytest.org)**, installé avec le paquet : `newskit test` tourne dessus.
 

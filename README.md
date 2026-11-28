@@ -19,7 +19,7 @@ For developers who already use Claude Code: every model call goes through `claud
 All of it lives in your media folder, as plain files:
 
 - **Notes**: one Markdown file per collected item, under `sources/`, with its title, author, date and address.
-- **The graph**: `graphe/<name>/graphe.json`, its map (`carte.md`, the main themes and their concepts) and the report of each pass (`ROUTINE.md`).
+- **The graph**: its CortexDB brain (`cache/cortexdb/<name>.db`), its map (`carte.md`, the main themes and their concepts) and the report of each pass (`ROUTINE.md`).
 - **Answers with their source**: `newskit query` searches the graph without any model call and gives, for each answer, the note and the line that support it.
 - **A feed and a newsletter**: short posts on the latest items (`fil.json`) and a newsletter of the graph, sent through your own delivery module (`diffusion:` in `config.yaml`).
 
@@ -147,7 +147,7 @@ Every model call goes through your subscription and counts against its usage lim
 
 Newskit relies on:
 
-- **[networkx](https://networkx.org)** and **[rapidfuzz](https://github.com/rapidfuzz/RapidFuzz)**, installed with the package. Newskit reads the structure of the documents, validates each extraction against the schema, builds the graph and splits it into communities itself, with code adapted from [graphify](https://github.com/Graphify-Labs/graphify) (MIT).
+- **[networkx](https://networkx.org)**, installed with the package. Newskit reads the structure of the documents, validates each extraction against the schema, writes it into the brain and splits the graph into communities itself, with code adapted from [graphify](https://github.com/Graphify-Labs/graphify) (MIT).
 - **[trafilatura](https://trafilatura.readthedocs.io)**, installed with the package. Main text extraction from web pages.
 - **[pytest](https://pytest.org)**, installed with the package: `newskit test` runs on it.
 

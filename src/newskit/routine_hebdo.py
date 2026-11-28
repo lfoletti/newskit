@@ -1716,16 +1716,14 @@ def main() -> int:
             return 1
     j.dire()
 
-    # --- Composition et carte
+    # --- Lots et carte
     j.dire("Graphe")
     # Couche 2 incrémentale : les concepts des fiches denses nouvelles ou
     # modifiées, par Claude (abonnement). Non bloquante — sans Claude Code ou
     # sans réseau, les fiches restent en retard et le rapport le dit — mais
-    # avant la composition, pour que les nouveaux lots entrent dans le graphe.
-    # Couche 2 par graphe, pour ceux qui ont des fiches. La structure des titres se lit fiche par fiche au versement
-    # (`puits_cortexdb.structure_de`) : structure.json, que rien ne lisait, ne s'écrit plus (28.11.2026).
-    # denses (graphe financier depuis le 27.09.2026). Sans cette étape, un clone
-    # neuf compose un graphe amputé de 1 500 nœuds sans le dire.
+    # avant le versement au cerveau, pour que les nouveaux lots entrent dans le graphe.
+    # Couche 2 par graphe, pour ceux qui ont des fiches denses. La structure des titres se lit fiche par fiche au
+    # versement (`puits_cortexdb.structure_de`).
     for g in graphes:
         etiquette = "" if g == cfg.GRAPHE_PRINCIPAL else f" ({g})"
         if not cfg.dossiers_denses(g) or inactive(j, g, "couche2", f"couche 2 incrémentale{etiquette}"):

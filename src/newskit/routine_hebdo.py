@@ -149,6 +149,11 @@ def cerveau_cortexdb(
         # Le passage continu écrit ce cerveau en journée ; une construction le suspendrait pour un seul lien déposé.
         j.dire(f"  cerveau CortexDB{etiquette} : passage court, le cerveau continu attend le contrôle de la nuit")
         return
+    if continu:  # ce que le passage continu n'a pas pu faire le jour se dit ici, pas dans son seul journal
+        from newskit import cerveau_continu  # noqa: PLC0415
+
+        for constat in cerveau_continu.controle(g):
+            j.signal(f"cerveau continu{etiquette} : {constat}")
     # Jamais de reconstruction choisie seule la nuit, ni de passage prévu au-delà de PLAFOND_CERVEAU_S (Lauro,
     # 28.11.2026, après 4 h de reconstruction non annoncée) : refusé avant d'écrire, signalé au bilan.
     ok, sortie = lancer(

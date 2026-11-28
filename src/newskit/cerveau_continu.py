@@ -6,6 +6,12 @@ dans le serveur vivant, avec la clé d'écriture de l'édition : un document neu
 l'ancien, une fiche retirée quitte le cerveau. Le relevé des empreintes (`<g>.empreintes.json`), que la nuit lit, suit
 chaque écriture ; un versement inchangé ne s'écrit pas.
 
+Les synthèses et les alias suivent la même voie (Lauro, 28.11.2026, voie 2 : un seul écrivain). Le passage compare la
+date et la taille de `synthese/notions.json` et d'`alias.json` à celles qu'il a vues (`<g>.continu.etat.json`) ; un
+fichier changé, il écrit les seules synthèses dont l'empreinte a changé, retire celles qui ont quitté la pyramide et
+fond les alias. Au-delà de `SYNTHESES_MAX` synthèses à écrire, il n'en écrit aucune et le dit : un tel nombre est un
+changement de forme, que le passage de la nuit prévoit, plafonne et annonce.
+
 Le passage attend sans rien faire pendant la routine du graphe, pendant une construction du cerveau, tant qu'un cerveau
 prêt n'est pas mis en place, sans serveur vivant ou sans clé d'écriture. Les événements restent alors dans la file.
 
@@ -38,6 +44,8 @@ from newskit import serveur_cortexdb as sc
 
 EN_COURS = pc.EN_COURS  # au relevé, à la place d'une empreinte : l'écriture du document a commencé
 LOT_MAX = 500  # événements traités par passage ; le reste attend le suivant
+SYNTHESES_MAX = 300  # synthèses écrites par passage, 5 min environ ; au-delà, refus dit au bilan
+ERREURS_DE_SUITE = 3  # passages en erreur de suite avant un signal au bilan de la nuit
 CONSTRUCTION = "une construction du cerveau est en cours"
 
 
@@ -65,6 +73,88 @@ def du_jour(graphe: str) -> Path:
 
 def noter_du_jour(graphe: str, ident: str, empreinte: str | None) -> None:
     noter(du_jour(graphe), ident, empreinte)
+
+
+def etat(graphe: str) -> Path:
+    """Ce que le passage continu a vu et où il en est : date et taille de notions.json et d'alias.json à leur dernier
+    passage réussi, synthèses alors au cerveau, refus et erreurs de suite."""
+    return cc.DOSSIER / f"{graphe}.continu.etat.json"
+
+
+def lire_etat(graphe: str) -> dict:
+    try:
+        d = json.loads(etat(graphe).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return d if isinstance(d, dict) else {}
+
+
+def ecrire_etat(graphe: str, d: dict) -> None:
+    if d == lire_etat(graphe):
+        return
+    tmp = etat(graphe).with_name(etat(graphe).name + ".tmp")
+    tmp.write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp, etat(graphe))
+
+
+def fichiers_suivis(graphe: str) -> dict[str, Path]:
+    base = cfg.chemins_du_graphe(graphe)["base"]
+    return {"synthese": base / "synthese" / "notions.json", "alias": base / "alias.json"}
+
+
+def changes(graphe: str, vu: dict) -> dict[str, list[int]]:
+    """Les fichiers suivis dont la date ou la taille diffère de celles vues : nom → [date en ns, taille]. Un fichier
+    absent ne dit rien (jamais un retrait en masse tiré d'un fichier qui manque)."""
+    out = {}
+    for nom, p in fichiers_suivis(graphe).items():
+        e = pc.etat_du_fichier(p)
+        if e is not None and e != (vu.get("vus") or {}).get(nom):
+            out[nom] = e
+    return out
+
+
+def syntheses_fabriquees(graphe: str, droits) -> dict[str, dict]:
+    """Par identifiant de document, le versement de chaque synthèse de la pyramide qui a des phrases."""
+    p = fichiers_suivis(graphe)["synthese"]
+    notions = json.loads(p.read_text(encoding="utf-8"))["notions"] if p.exists() else {}
+    relayee, out = pc.relayeur(droits), {}
+    for cid, notion in notions.items():
+        v = pc.synthese_vers_cortexdb(cid, notion, relayee)
+        if v:
+            out[v["document"]["document_id"]] = {**v, "nature": "synthese", "cid": cid}
+    return out
+
+
+def noms_verses(graphe: str, syntheses: dict[str, dict]) -> dict[str, set[str]]:
+    """Identifiant de nœud → noms versés, pour `groupes_d_alias` : ceux que le passage de la nuit a notés aux témoins
+    des fiches, et le nom de chaque synthèse. Aucun lot n'est relu."""
+    noms: dict[str, set[str]] = {}
+    try:
+        fiches = json.loads((cc.DOSSIER / f"{graphe}.temoins.json").read_text(encoding="utf-8")).get("fiches") or {}
+    except (OSError, ValueError):
+        fiches = {}
+    for t in fiches.values():
+        for ident, liste in (t.get("noms") or {}).items():
+            noms.setdefault(ident, set()).update(liste)
+    for v in syntheses.values():
+        noms.setdefault(v["cid"], set()).add(v["entites"][0]["name"])
+    return noms
+
+
+def orphelins_possibles(interrompus: list[str], par_ident: dict[str, str]) -> bool:
+    return any(i not in par_ident for i in interrompus)
+
+
+def controle(graphe: str) -> list[str]:
+    """Ce que le bilan de la nuit doit dire du passage continu : erreurs de suite, refus, file qui déborde."""
+    e, out = lire_etat(graphe), []
+    if int(e.get("erreurs_de_suite") or 0) >= ERREURS_DE_SUITE:
+        out.append(f"{e['erreurs_de_suite']} passages en erreur de suite ({e.get('erreur', '')[:160]})")
+    if e.get("refus"):
+        out.append(e["refus"])
+    if (n := len(file_fiches.lire(graphe))) > LOT_MAX:
+        out.append(f"{n} événements attendent dans la file")
+    return out
 
 
 def est_verse(graphe: str, chemin: str) -> bool:
@@ -174,7 +264,15 @@ def passer(graphe: str, client=None, horloge=None) -> dict:
     with cc.verrou_du_cerveau(graphe, attendre=False) as pris:
         if not pris:
             return {**bilan, "attente": CONSTRUCTION}
-        return _passer(graphe, client, horloge or datetime.now, bilan)
+        bilan = _passer(graphe, client, horloge or datetime.now, bilan)
+    e = lire_etat(graphe)
+    if "erreur" in bilan:
+        ecrire_etat(
+            graphe, {**e, "erreur": bilan["erreur"], "erreurs_de_suite": int(e.get("erreurs_de_suite") or 0) + 1}
+        )
+    elif e.get("erreur") or e.get("erreurs_de_suite"):
+        ecrire_etat(graphe, {k: v for k, v in e.items() if k not in ("erreur", "erreurs_de_suite")})
+    return bilan
 
 
 def _passer(graphe: str, client, horloge, bilan: dict) -> dict:
@@ -198,7 +296,9 @@ def _passer(graphe: str, client, horloge, bilan: dict) -> dict:
     urgentes = [c for c in candidates if c in du_fil]
     n_fil, n_autres = ec.quota(budget, faites, maintenant, len(urgentes))
     liste = urgentes[:n_fil] + [c for c in candidates if c not in du_fil][:n_autres]
-    if not evenements and not interrompus and not liste:
+    vu = lire_etat(graphe)
+    change = changes(graphe, vu)
+    if not evenements and not interrompus and not liste and not change:
         return bilan
     if liste:
         extraction = ec.extraire([retard[c] for c in liste])
@@ -212,6 +312,8 @@ def _passer(graphe: str, client, horloge, bilan: dict) -> dict:
         if c in couche1.fiches:
             actions.setdefault(c, "verser")
     par_ident = {pc.court(c): c for c in couche1.fiches}
+    # Une écriture interrompue peut être celle d'une synthèse : elle se rejoue, elle ne se retire pas.
+    syntheses = syntheses_fabriquees(graphe, droits) if change or orphelins_possibles(interrompus, par_ident) else {}
     orphelins = []
     for ident in interrompus:  # une écriture interrompue se rejoue, événement ou non
         if ident in par_ident:
@@ -233,6 +335,17 @@ def _passer(graphe: str, client, horloge, bilan: dict) -> dict:
                 noter_du_jour(graphe, ident, None)
                 del rel[ident]
 
+        def ecrire(v: dict) -> None:
+            ident = v["document"]["document_id"]
+            classe, h = ep.juger(v)  # h : l'empreinte à laisser au relevé
+            if classe in ("ajoutes", "remplaces"):
+                noter(p_releve, ident, EN_COURS)
+            ep.verser(v, {})
+            if rel.get(ident) != h:
+                noter(p_releve, ident, h)
+                noter_du_jour(graphe, ident, h)
+                rel[ident] = h
+
         try:
             for source in ordonner(list(actions), du_fil, []):
                 v = None
@@ -253,21 +366,43 @@ def _passer(graphe: str, client, horloge, bilan: dict) -> dict:
                 if v is None:
                     retirer(pc.court(source))
                     continue
-                ident = v["document"]["document_id"]
-                classe, h = ep.juger(v)  # h : l'empreinte à laisser au relevé
-                if classe in ("ajoutes", "remplaces"):
-                    noter(p_releve, ident, EN_COURS)
-                ep.verser(v, {})
-                if rel.get(ident) != h:
-                    noter(p_releve, ident, h)
-                    noter_du_jour(graphe, ident, h)
-                    rel[ident] = h
+                ecrire(v)
             for ident in orphelins:
-                retirer(ident)
+                if ident in syntheses:
+                    ecrire(syntheses[ident])
+                else:
+                    retirer(ident)
+            if "synthese" in change:
+                a_ecrire = [v for v in syntheses.values() if ep.juger(v)[0] in ("ajoutes", "remplaces")]
+                parties = [i for i in vu.get("syntheses") or [] if i not in syntheses and i in rel]
+                bilan["syntheses"] = len(syntheses)
+                if len(a_ecrire) > SYNTHESES_MAX:
+                    bilan["refus"] = (
+                        f"{len(a_ecrire)} synthèses à écrire, plus de {SYNTHESES_MAX} par passage : aucune n'est "
+                        "écrite, le passage de la nuit les prévoit"
+                    )
+                    print(f"  !! {graphe} : {bilan['refus']}", file=sys.stderr)
+                    del change["synthese"]
+                else:
+                    for v in syntheses.values():
+                        ecrire(v)
+                    for ident in parties:
+                        retirer(ident)
+            if "alias" in change:
+                table = json.loads(fichiers_suivis(graphe)["alias"].read_text(encoding="utf-8"))
+                bilan.update(pc.fondre_alias(ep.appel, pc.groupes_d_alias(table, noms_verses(graphe, syntheses))))
         except Exception as e:  # noqa: BLE001 — le serveur s'arrête entre deux appels : la file reste, le suivant rejoue
             bilan["erreur"] = f"{type(e).__name__} : {str(e)[:300]}"
     if "erreur" not in bilan:
         file_fiches.acquitter(graphe, len(evenements))
+        if change or bilan.get("refus") != vu.get("refus"):
+            neuf = {**vu, "vus": {**(vu.get("vus") or {}), **change}}
+            if "synthese" in change:
+                neuf["syntheses"] = sorted(syntheses)
+            neuf.pop("refus", None)
+            if bilan.get("refus"):
+                neuf["refus"] = bilan["refus"]
+            ecrire_etat(graphe, neuf)
     bilan["duree_s"] = round(time.time() - t0, 1)
     return bilan
 

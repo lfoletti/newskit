@@ -80,3 +80,19 @@ def test_sous_plafond_le_plan_ne_choisit_pas_seul_la_reconstruction():
     assert cc.mode_selon_le_plan("en_place", "", plan, "en_place") == ("en_place", "")
     assert '"en_place" if plafond is not None else force' in inspect.getsource(cc._construire)
     assert cc.refus_du_plafond("g", "en_place", "", None, 478, 1800) == ""
+
+
+def test_la_nuit_signale_ce_que_le_passage_continu_n_a_pas_pu_faire(monkeypatch, tmp_path):
+    from newskit import cerveau_continu as ct
+    from newskit import cerveau_cortexdb as cc
+
+    monkeypatch.setattr(rh, "lancer", lambda j, libelle, args, **k: (True, ""))
+    monkeypatch.setattr(rh, "alias_sans_cible", lambda g: [])
+    monkeypatch.setattr(cfg, "verse_cortexdb", lambda g: True)
+    monkeypatch.setattr(cfg, "cerveau_continu", lambda g: True)
+    monkeypatch.setattr(cc, "DOSSIER", tmp_path)
+    ct.ecrire_etat("g", {"refus": "412 synthèses à écrire, plus de 300 par passage"})
+    j, signaux = rh.Journal(), []
+    monkeypatch.setattr(j, "signal", signaux.append)
+    rh.cerveau_cortexdb(j, "g", "", court=False)
+    assert signaux == ["cerveau continu : 412 synthèses à écrire, plus de 300 par passage"]

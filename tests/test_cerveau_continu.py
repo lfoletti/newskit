@@ -501,3 +501,117 @@ def test_le_passage_se_lance_en_ligne_de_commande(at, monkeypatch, capsys):
     with pytest.raises(SystemExit) as fin:
         runpy.run_module("newskit.cerveau_continu", run_name="__main__")
     assert fin.value.code == 0 and "le graphe n'a pas de cerveau continu" in capsys.readouterr().out
+
+
+# --- synthèses et alias : le passage continu est le seul écrivain (voie 2, 28.11.2026)
+
+
+def notions(at, **phrases) -> None:
+    p = at.tmp / "graphe" / "g" / "synthese" / "notions.json"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    d = {cid: {"label": cid.title(), "phrases": [{"texte": t, "refs": [{"fiche": A}]}]} for cid, t in phrases.items()}
+    p.write_text(json.dumps({"notions": d}), encoding="utf-8")
+
+
+def synthese(cid: str) -> str:
+    return pc.court(f"pyramide/{cid}")
+
+
+ECRITE = ["ingest_document", "upsert_entities"]  # une synthèse : son document, puis l'entité de sa notion
+
+
+def test_une_synthese_ecrite_entre_au_cerveau_sans_evenement(at, monkeypatch):
+    notions(at, risque="Le risque est décrit.")
+    bilan = at.passer()
+    assert at.noms() == ECRITE and at.appels[0][1]["document_id"] == synthese("risque")
+    assert at.releve()[synthese("risque")] not in (None, ct.EN_COURS)
+    assert bilan["par_nature"] == {"synthese": {"ajoutes": 1}}
+    del at.appels[:]
+    monkeypatch.setattr(ct, "squelette_du_graphe", lambda g: pytest.fail("fichier inchangé : rien ne se calcule"))
+    assert at.passer() == {"graphe": "g", "evenements": 0} and at.appels == []
+
+
+def test_seule_la_synthese_reecrite_se_remplace(at):
+    notions(at, risque="Le risque est décrit.", audit="L'audit est décrit.")
+    at.passer()
+    del at.appels[:]
+    notions(at, risque="Le risque est décrit autrement.", audit="L'audit est décrit.")
+    bilan = at.passer()
+    assert at.noms() == ["delete_document_graph", *ECRITE]
+    assert {a["document_id"] for _, a in at.appels[:2]} == {synthese("risque")}
+    assert (bilan["remplaces"], bilan["inchanges"]) == (1, 1)
+
+
+def test_une_synthese_sortie_de_la_pyramide_quitte_le_cerveau(at):
+    notions(at, risque="Le risque est décrit.", audit="L'audit est décrit.")
+    at.passer()
+    del at.appels[:]
+    notions(at, audit="L'audit est décrit.")
+    at.passer()
+    assert at.noms() == ["delete_document_graph", "knowledge_delete"]
+    assert set(at.releve()) == {synthese("audit")}
+
+
+def test_au_dela_du_plafond_aucune_synthese_ne_s_ecrit_et_le_controle_le_dit(at, monkeypatch, capsys):
+    monkeypatch.setattr(ct, "SYNTHESES_MAX", 1)
+    notions(at, risque="Le risque est décrit.", audit="L'audit est décrit.")
+    bilan = at.passer()
+    assert at.appels == [] and at.releve() == {}
+    assert "2 synthèses à écrire" in bilan["refus"] and "2 synthèses à écrire" in capsys.readouterr().err
+    assert ct.controle("g") == [bilan["refus"]]
+    monkeypatch.setattr(ct, "SYNTHESES_MAX", 300)  # la cause levée, le passage suivant écrit et le refus s'efface
+    at.passer()
+    assert at.noms() == ECRITE * 2 and ct.controle("g") == []
+
+
+def test_une_synthese_interrompue_se_rejoue_au_lieu_de_se_retirer(at):
+    notions(at, risque="Le risque est décrit.")
+    at.passer()
+    del at.appels[:]
+    ct.noter(ct.releve("g"), synthese("risque"), ct.EN_COURS)
+    at.passer()
+    assert at.noms() == ["delete_document_graph", *ECRITE]
+    assert at.releve()[synthese("risque")] != ct.EN_COURS
+
+
+def test_une_table_d_alias_changee_se_fond_au_passage_suivant(at, monkeypatch):
+    def outil(client, nom, args):
+        at.appels.append((nom, args))
+        return {"nodes": [{"id": i} for i in args["node_ids"]]} if nom == "get_nodes" else {}
+
+    monkeypatch.setattr(pc, "appeler_outil", outil)
+    (cc.DOSSIER / "g.temoins.json").write_text(json.dumps({"fiches": {"lot:x": {"noms": {"n2": ["Kill switch"]}}}}))
+    p = at.tmp / "graphe" / "g" / "alias.json"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps({"alias": {"n2": "n1"}, "libelles": {"n1": "Interrupteur"}}), encoding="utf-8")
+    bilan = at.passer()
+    fusions = [a for n, a in at.appels if n == "merge_entities"]
+    assert fusions == [
+        {"canonical": pc.identifiant_d_entite("Interrupteur"), "aliases": [pc.identifiant_d_entite("Kill switch")]}
+    ]
+    assert bilan["alias_fondus"] == 1
+    del at.appels[:]
+    assert at.passer() == {"graphe": "g", "evenements": 0} and at.appels == []
+
+
+def test_trois_passages_en_erreur_de_suite_se_signalent_puis_s_effacent(at, monkeypatch):
+    at.evenement(A)
+    bon = pc.appeler_outil
+    monkeypatch.setattr(
+        pc, "appeler_outil", lambda client, nom, args: (_ for _ in ()).throw(RuntimeError("UNAVAILABLE"))
+    )
+    for _ in range(2):
+        at.passer()
+    assert ct.controle("g") == []
+    at.passer()
+    assert ct.controle("g") and "3 passages en erreur de suite" in ct.controle("g")[0]
+    monkeypatch.setattr(pc, "appeler_outil", bon)
+    at.passer()
+    assert ct.controle("g") == []
+
+
+def test_une_file_qui_deborde_se_signale(at, monkeypatch):
+    monkeypatch.setattr(ct, "LOT_MAX", 1)
+    at.evenement(A)
+    at.evenement(B)
+    assert ct.controle("g") == ["2 événements attendent dans la file"]

@@ -77,7 +77,7 @@ def fondre(graphe_du_document: dict, canon: dict[str, str]) -> tuple[list[dict],
     return list(entites.values()), [r for r in relations if r["from"] != r["to"]]
 
 
-def poser(appel, nom: str, paquet: dict, noter) -> dict:
+def poser(appel, nom: str, paquet: dict, noter, decoupe: dict | None = None) -> dict:
     """Écrit le domaine par `appel(outil, arguments)`. `noter(manifeste)` garde le manifeste avant chaque écriture."""
     canon = {alias: f["canonical"] for f in paquet["fusions"] for alias in f["aliases"]}
     m = {"nom": nom, "documents": [], "memoires": [], "fondus": canon, "pose_s": {}}
@@ -88,7 +88,13 @@ def poser(appel, nom: str, paquet: dict, noter) -> dict:
         noter(m)
         d = appel(
             "ingest_document",
-            {"document_id": ident, "title": p.stem, "content": p.read_text(encoding="utf-8"), "collection": nom},
+            {
+                **(decoupe or {}),  # la découpe du cerveau d'accueil (puits_cortexdb.DECOUPE)
+                "document_id": ident,
+                "title": p.stem,
+                "content": p.read_text(encoding="utf-8"),
+                "collection": nom,
+            },
         )
         morceau = (d.get("chunk_node_ids") or [])[:1]
         entites, relations = fondre(paquet["graphe"].get(p.stem) or {}, canon)
@@ -256,7 +262,7 @@ def _client(a) -> int:
         appel = lambda outil, arguments: pc.appeler_outil(client, outil, arguments)  # noqa: E731
         if a.geste == "poser":
             noter = lambda m: manifeste.write_text(json.dumps(m, ensure_ascii=False, indent=1), encoding="utf-8")  # noqa: E731
-            r = poser(appel, a.nom, lire_dossier(a.dossier), noter)
+            r = poser(appel, a.nom, lire_dossier(a.dossier), noter, pc.DECOUPE)
         else:
             r = retirer(appel, json.loads(manifeste.read_text(encoding="utf-8")), a.a_blanc)
     print(json.dumps(r, ensure_ascii=False))

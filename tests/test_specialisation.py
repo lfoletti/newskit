@@ -231,3 +231,9 @@ def test_sur_le_vrai_moteur_le_retrait_rend_le_cerveau_d_avant_et_le_transfert_e
 
     assert sp.main(["poser", "--db", str(socle), "--dossier", str(dossier)]) == 0  # réversible : reposé, identique
     assert _etat(socle) == pose
+
+
+def test_la_pose_dit_la_decoupe_du_cerveau_d_accueil(dossier):
+    moteur = FauxMoteur()
+    sp.poser(moteur, "hydraulique", sp.lire_dossier(dossier), lambda m: None, {"chunk_size": 120, "chunk_overlap": 0})
+    assert {(d["chunk_size"], d["chunk_overlap"]) for d in moteur.documents.values()} == {(120, 0)}

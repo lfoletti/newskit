@@ -64,6 +64,13 @@ ATTENTES_TOUR = (10, 30, 60)
 TOUR_PERDU = "no turn to write"
 
 
+# La découpe d'un document en morceaux, dite à chaque versement : 120 mots, sans recouvrement, celle de tous les
+# cerveaux bâtis jusqu'à CortexDB 2.160.0. Depuis 2.175.0 le moteur découpe par défaut en 300 mots avec 50 de
+# recouvrement (#248) : sans elle, un document réécrit change de découpe, ses morceaux changent de texte, la mémoire
+# des vecteurs ne les reconnaît plus et tout se réencode (28.11.2026 : 674 documents d'ai-engineering, 4 088 s).
+DECOUPE = {"chunk_size": 120, "chunk_overlap": 0}
+
+
 def appeler_outil(client, nom: str, args: dict) -> dict:
     """Un appel d'outil de CortexDB, renvoyé après une attente quand l'écrivain n'a pas eu son tour."""
     from cortexdb_client import proto  # noqa: PLC0415
@@ -965,7 +972,7 @@ def verser(
             if len(lus) == len(morceaux_connus):  # sinon le cerveau ne tient plus ces morceaux : le document se reverse
                 morceaux = morceaux_connus
     if morceaux is None:
-        morceaux = appel("ingest_document", **doc).get("chunk_node_ids") or []
+        morceaux = appel("ingest_document", **{**DECOUPE, **doc}).get("chunk_node_ids") or []
         lus = lire(morceaux) if a_rattacher else {}
     if retenir is not None:
         retenir["morceaux"] = morceaux

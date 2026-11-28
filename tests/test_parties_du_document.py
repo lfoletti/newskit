@@ -338,3 +338,13 @@ def test_l_encodeur_d_un_passage_tient_sa_memoire():
 
     code = inspect.getsource(cc.Encodeur)
     assert '"--memoire"' in code and '"--semer"' in code
+
+
+def test_un_document_se_verse_avec_la_decoupe_du_cerveau(tmp_path, faux):
+    """CortexDB 2.175.0 découpe par défaut en morceaux de 300 mots avec 50 de recouvrement (120 et 0 avant, #248).
+    Le 28.11.2026, après la montée de version, un passage a réécrit 674 documents d'ai-engineering en 300 mots à côté
+    de 872 restés en 120 : la découpe se dit à chaque versement, elle ne suit plus le défaut du moteur."""
+    ep, _, _ = _passage(tmp_path, _v(), faux)
+    ep.verser({**_v(texte="un texte neuf"), "nature": "fiche"}, {})
+    (ingestion,) = [a for n, a in faux.appels if n == "ingest_document"]
+    assert (ingestion["chunk_size"], ingestion["chunk_overlap"]) == (120, 0)

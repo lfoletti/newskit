@@ -79,7 +79,9 @@ def jour(texte: str) -> date | None:
 
 def fraicheur(graphe: str, G, aujourdhui: date) -> dict:
     """La date la plus récente connue du graphe, et le délai entre publication et collecte des nouvelles."""
-    dates = [jour(str(d.get("date") or "")) for _, d in G.nodes(data=True) if d.get("kind") in ("article", "papier")]
+    dates = [
+        jour(str(d.get("date") or "")) for _, d in G.nodes(data=True) if d.get("node_type") in ("article", "papier")
+    ]
     dates = [d for d in dates if d and d <= aujourdhui]
     delais = []
     for dossier in cfg.dossiers_du_graphe(graphe):
@@ -120,8 +122,8 @@ def corroboration(G) -> dict:
     for n in G:
         if dg._type(G, n) not in dg.TYPES_CONCEPT:
             continue
-        fiches = {str(d.get("source_file") or "") for _, _, d in G.edges(n, data=True)} | {
-            str(G.nodes[n].get("source_file") or "")
+        fiches = {str(d.get("_source") or "") for _, _, d in G.edges(n, data=True)} | {
+            str(G.nodes[n].get("_source") or "")
         }
         fiches.discard("")
         if not fiches:

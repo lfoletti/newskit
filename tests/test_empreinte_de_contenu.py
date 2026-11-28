@@ -25,27 +25,28 @@ def _v(texte="x", empreinte="1", degre="3", autre="v"):
 
 
 def test_une_grandeur_derivee_ne_change_pas_l_empreinte():
-    assert pc.empreinte(_v()) == pc.empreinte(_v(empreinte="2", degre="9"))
+    assert pc.empreinte_fabriquee(_v()) == pc.empreinte_fabriquee(_v(empreinte="2", degre="9"))
 
 
 @pytest.mark.parametrize("change", [{"texte": "y"}, {"autre": "w"}])
 def test_le_contenu_change_l_empreinte(change):
-    assert pc.empreinte(_v()) != pc.empreinte(_v(**change))
+    assert pc.empreinte_fabriquee(_v()) != pc.empreinte_fabriquee(_v(**change))
 
 
 def test_l_empreinte_d_avant_est_reconnue_comme_forme_precedente():
     v = _v()
-    assert pc.empreinte(v, derivees=True) != pc.empreinte(v)
-    assert pc.empreinte(v, derivees=True) in pc.empreintes_precedentes(v)
+    assert pc.empreinte_fabriquee(v, derivees=True) != pc.empreinte(v)
+    v["sources"] = pc.empreinte_des_sources("synthese", "a", "A", ["x"], [])
+    assert pc.empreinte_fabriquee(v, derivees=True) in pc.empreintes_precedentes(v)
     bilan: dict = {}
-    ep = pc.EnPlace(None, {"a": pc.empreinte(v, derivees=True)}, bilan, compter=True)
+    ep = pc.EnPlace(None, {"a": pc.empreinte_fabriquee(v, derivees=True)}, bilan, compter=True)
     v["origine"] = "pyramide/a"
     assert ep.verser(v, {}) is None and bilan["migres"] == 1 and bilan["remplaces"] == 0
 
 
 def test_un_document_sans_grandeur_derivee_garde_son_empreinte():
     v = {"document": {"document_id": "f", "content": "x", "metadata": {"k": "v"}}, "entites": [], "relations": []}
-    assert pc.empreinte(v) == pc.empreinte(v, derivees=True)
+    assert pc.empreinte(v) == pc.empreinte_fabriquee(v, derivees=True)
 
 
 @pytest.mark.parametrize(

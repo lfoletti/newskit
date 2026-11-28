@@ -264,8 +264,9 @@ def _passer(graphe: str, client, horloge, bilan: dict) -> dict:
                 if v is None:
                     retirer(pc.court(source))
                     continue
-                ident, h = v["document"]["document_id"], pc.empreinte(v)
-                if rel.get(ident) != h:
+                ident = v["document"]["document_id"]
+                classe, h = ep.juger(v)  # h : l'empreinte à laisser au relevé
+                if classe in ("ajoutes", "remplaces"):
                     noter(p_releve, ident, EN_COURS)
                 ep.verser(v, {})
                 if rel.get(ident) != h:

@@ -783,6 +783,14 @@ def versement_d_une_fiche(
     else:
         v = fiche_vers_cortexdb(source, entete, corps)
     completer(v, couche1)
+    v["sources"] = empreinte_des_sources(
+        "fiche",
+        source,
+        {k: str(entete[k]) for k in ("title", "author", *ENTETE_VERSEE) if entete.get(k) not in (None, "")},
+        corps,
+        lot or None,
+        "couche 1" if couche1 is not None else "sans couche 1",
+    )
     return v
 
 
@@ -844,7 +852,14 @@ def synthese_vers_cortexdb(cid: str, notion: dict, relayee=None) -> dict | None:
         "chunk_ids": [],
         "metadata": chaines({"_producer": PRODUCTEUR_PYRAMIDE, "newskit_id": cid}),
     }
-    return {"document": document, "origine": f"pyramide/{cid}", "entites": [entite], "relations": [], "ecartes": {}}
+    return {
+        "document": document,
+        "origine": f"pyramide/{cid}",
+        "entites": [entite],
+        "relations": [],
+        "ecartes": {},
+        "sources": empreinte_des_sources("synthese", cid, nom, phrases, preuves),
+    }
 
 
 def _plier(s: str) -> str:
@@ -1105,11 +1120,63 @@ CLE_D_EMPREINTE = ('"newskit_id":', '"contaixt_id":')
 DERIVEES = ("empreinte", "degre")
 
 
-def empreinte(v: dict, derivees: bool = False) -> str:
-    """L'empreinte d'un versement, avant écriture : document, entités, relations (B15, versement en place), sans les
-    grandeurs dérivées du document (`DERIVEES` ; `derivees` : la forme d'avant le 28.11.2026, qui les comptait). La
-    clé de l'identifiant du nœud s'y lit sous son ancien nom (contaixt_id, renommée newskit_id à N5) : le renommage ne
-    fait reverser aucun document ; un cerveau prend le nouveau nom au fil des versements qui changent."""
+# La forme des documents versés. La changer ne réécrit que les documents dont le contenu fabriqué change : c'est une
+# décision, dont `cerveau_cortexdb --compter` donne le coût avant le passage (Lauro, 28.11.2026 : « on veut précisément
+# éviter de changer l'empreinte de milliers de fiches pour rien »).
+FORME = 1
+
+
+def empreinte_des_sources(nature: str, *sources) -> str:
+    """L'empreinte de ce dont un document est tiré : pour une fiche, son chemin, les champs de son en-tête qui suivent
+    le document, le texte qui entre au cerveau, son lot de couche 2 et la présence de sa couche 1 ; pour une synthèse,
+    son libellé, ses phrases et ses preuves. Le code qui fabrique le versement n'y entre pas."""
+    import hashlib  # noqa: PLC0415
+
+    h = hashlib.sha256(f"forme {FORME} {nature}".encode())
+    for x in sources:
+        octets = json.dumps(x, ensure_ascii=False, sort_keys=True, default=str).encode()
+        h.update(b"\0" + str(len(octets)).encode() + b"\0" + octets)
+    return f"s{FORME}:{h.hexdigest()[:24]}"
+
+
+def empreinte(v: dict) -> str:
+    """L'empreinte d'un versement, écrite au relevé : « sources|fabriqué » pour une fiche ou une synthèse, le fabriqué
+    seul pour une vue, calculée du graphe entier."""
+    fabrique = empreinte_fabriquee(v)
+    return f"{v['sources']}|{fabrique}" if v.get("sources") else fabrique
+
+
+def juger(ancienne: str | None, v: dict) -> tuple[str, str]:
+    """Ce que le passage fait d'un versement face à l'empreinte du relevé, et l'empreinte à y laisser (Lauro,
+    28.11.2026 : « on veut surtout éviter de réécrire des contenus identiques »). Un document ne s'écrit que si ses
+    sources ET son contenu fabriqué ont changé :
+    - mêmes sources, fabriqué différent : le code a changé, pas la fiche. « forme_d_avant » : rien n'est écrit, le
+      relevé garde l'empreinte de ce que le cerveau tient, et le bilan compte ces documents ;
+    - sources différentes, même fabriqué : le contenu est identique. « migres » : le relevé seul change ;
+    - relevé d'avant le 28.11.2026 (fabriqué seul) : reconnu par `empreintes_precedentes`, « migres »."""
+    h = empreinte(v)
+    if ancienne is None:
+        return "ajoutes", h
+    if ancienne == h:
+        return "inchanges", h
+    sources, _, fabrique = h.partition("|")
+    a_sources, double, a_fabrique = ancienne.partition("|")
+    if double and fabrique:
+        if a_sources == sources:
+            return "forme_d_avant", ancienne
+        if a_fabrique == fabrique:
+            return "migres", h
+    elif ancienne in empreintes_precedentes(v):
+        return "migres", h
+    return "remplaces", h
+
+
+def empreinte_fabriquee(v: dict, derivees: bool = False) -> str:
+    """L'empreinte du versement fabriqué, avant écriture : document, entités, relations (B15), sans les grandeurs
+    dérivées du document (`DERIVEES` ; `derivees` : la forme d'avant le 28.11.2026, qui les comptait). C'était
+    l'empreinte de tout document jusqu'au 28.11.2026 : le relevé d'un cerveau la porte encore, et le passage la
+    reconnaît (`empreintes_precedentes`). La clé de l'identifiant du nœud s'y lit sous son ancien nom (contaixt_id,
+    renommée newskit_id à N5)."""
     import hashlib  # noqa: PLC0415
 
     document = v.get("document")
@@ -1132,9 +1199,13 @@ FORMES_PRECEDENTES: list = []
 
 
 def empreintes_precedentes(v: dict) -> set[str]:
-    """Les empreintes que ce versement avait sous les formes précédentes déclarées, et sous l'empreinte d'avant le
-    28.11.2026, qui comptait les grandeurs dérivées."""
-    return {empreinte(forme(v)) for forme in FORMES_PRECEDENTES} | {empreinte(v, derivees=True)}
+    """Les empreintes que ce versement avait au relevé avant l'empreinte des sources : celle du versement fabriqué,
+    avec et sans grandeurs dérivées, et celles des formes précédentes déclarées. Un relevé qui en porte une passe à
+    l'empreinte des sources sans que le cerveau soit écrit."""
+    return {empreinte_fabriquee(forme(v)) for forme in FORMES_PRECEDENTES} | {
+        empreinte_fabriquee(v),
+        empreinte_fabriquee(v, derivees=True),
+    }
 
 
 class EnPlace:
@@ -1144,7 +1215,8 @@ class EnPlace:
     (D6). Sans empreintes précédentes, tout se verse, comme dans un cerveau neuf. `compter` classe chaque versement de
     la même façon sans rien écrire ni appeler : le compte d'un passage en place, avant de choisir de le faire. Un
     versement dont le relevé porte l'empreinte d'une forme précédente (`FORMES_PRECEDENTES`) est migré : le relevé du
-    passage prend son empreinte du jour, le cerveau n'est pas écrit."""
+    passage prend son empreinte du jour, le cerveau n'est pas écrit. Un document ne s'écrit que si ses sources et son
+    contenu fabriqué ont changé tous les deux (`juger`)."""
 
     def __init__(self, client, avant: dict[str, str] | None, bilan: dict, compter: bool = False):
         self.client, self.avant, self.bilan, self.apres, self.compter = client, avant, bilan, {}, compter
@@ -1164,23 +1236,23 @@ class EnPlace:
     def verser(self, v: dict, vus: dict[str, str]) -> dict | None:
         """Verse `v` si besoin ; rend les compteurs de `verser`, ou None pour un versement inchangé. La nature du
         document (`v["nature"]`, hors empreinte ; une fiche par défaut) range le compte."""
-        ident, h, nature = v["document"]["document_id"], empreinte(v), v.get("nature", "fiche")
-        self.apres[ident] = h
-        if self.avant is not None and self.avant.get(ident) == h:
+        ident, nature = v["document"]["document_id"], v.get("nature", "fiche")
+        classe, self.apres[ident] = self.juger(v)
+        if classe in ("inchanges", "migres", "forme_d_avant"):
             inscrire(vus, ident, v["origine"])
-            self.classer("inchanges", nature)
+            if classe == "forme_d_avant":  # compté parmi les inchangés, et à part : le bilan le montre
+                self.bilan["forme_d_avant"] = self.bilan.get("forme_d_avant", 0) + 1
+                classe = "inchanges"
+            self.classer(classe, nature)
             return None
-        if self.avant is not None and self.avant.get(ident) in empreintes_precedentes(v):
-            inscrire(vus, ident, v["origine"])
-            self.classer("migres", nature)
-            return None
-        if self.avant is not None and ident in self.avant:
-            self.classer("remplaces", nature)
-            if not self.compter:
-                self.appel("delete_document_graph", document_id=ident)
-        else:
-            self.classer("ajoutes", nature)
+        self.classer(classe, nature)
+        if classe == "remplaces" and not self.compter:
+            self.appel("delete_document_graph", document_id=ident)
         return None if self.compter else verser(self.client, v, vus)
+
+    def juger(self, v: dict) -> tuple[str, str]:
+        """La classe du versement et l'empreinte à laisser au relevé (`juger`) ; sans relevé précédent, tout s'ajoute."""
+        return juger((self.avant or {}).get(v["document"]["document_id"]), v)
 
     def retirer(self, ident: str) -> None:
         """Retire un document du cerveau : son graphe (morceaux, entités devenues orphelines), puis sa connaissance."""

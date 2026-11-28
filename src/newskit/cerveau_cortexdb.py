@@ -146,6 +146,7 @@ def plan_du_passage(compte: dict, mesures: dict, version: tuple[int, ...]) -> di
         ),
         "complet_s": round(S_FIXE_COMPLET + documents * c["s_par_document"]),
         **({"par_nature": compte["par_nature"]} if compte.get("par_nature") else {}),
+        **({"forme_d_avant": compte["forme_d_avant"]} if compte.get("forme_d_avant") else {}),
     }
 
 
@@ -768,7 +769,7 @@ def aligner_releve(graphe: str, ecrire: bool = True) -> dict:
                 ident, h = v["document"]["document_id"], pc.empreinte(v)
                 if ident not in releve:
                     bilan["absentes_du_releve"] += 1
-                elif releve[ident] == h:
+                elif pc.juger(releve[ident], v)[0] != "remplaces":
                     bilan["deja"] += 1
                 else:
                     ligne = c.execute(

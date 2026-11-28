@@ -91,13 +91,74 @@ class SansServeur:
 
 def test_une_version_ne_change_pas_l_empreinte_d_un_versement_inchange(versements):
     reference = json.loads(REFERENCE.read_text(encoding="utf-8"))
-    obtenu = {nom: pc.empreinte(v) for nom, v in versements.items()}
-    assert obtenu == reference, (
-        "L'empreinte d'un versement inchangé a changé : au premier passage, chaque document de chaque cerveau serait "
-        "réécrit. Si le changement n'est pas voulu, le défaire. S'il l'est, ajouter à "
-        "puits_cortexdb.FORMES_PRECEDENTES la fonction qui rend la forme d'avant d'un versement, avec son test, "
-        "écrire au corps de la PR ce que l'installation réécrit, puis mettre tests/empreintes_de_reference.json à jour."
+    obtenu = {nom: pc.empreinte(v).partition("|")[0] for nom, v in versements.items()}
+    assert obtenu == reference["sources"], (
+        "L'empreinte des sources d'un versement inchangé a changé : au premier passage, chaque document dont le "
+        "contenu fabriqué a aussi changé serait réécrit. Si le changement n'est pas voulu, le défaire. S'il l'est "
+        "(puits_cortexdb.FORME), compter d'abord ce que le passage réécrit (cerveau_cortexdb --compter), l'annoncer, "
+        "puis mettre tests/empreintes_de_reference.json à jour."
     )
+
+
+def test_le_releve_d_avant_les_sources_est_reconnu_sans_rien_ecrire(versements):
+    """Le relevé d'un cerveau porte, jusqu'au 28.11.2026, l'empreinte du versement fabriqué (la référence d'alors) :
+    le passage la reconnaît, pose la double empreinte au relevé et n'écrit rien au cerveau."""
+    reference = json.loads(REFERENCE.read_text(encoding="utf-8"))["fabriquee_avant_le_2026_11_28"]
+    for nom, v in versements.items():
+        assert pc.empreinte_fabriquee(v, derivees=True) == reference[nom]
+        bilan: dict = {}
+        ep = pc.EnPlace(SansServeur(), {v["document"]["document_id"]: reference[nom]}, bilan)
+        assert ep.verser(v, {}) is None and (bilan["migres"], bilan["remplaces"]) == (1, 0)
+        assert ep.apres == {v["document"]["document_id"]: pc.empreinte(v)}
+
+
+def retouche(v: dict) -> dict:
+    """Le même versement après une retouche du code qui le fabrique : mêmes sources, entités renommées."""
+    return {**v, "entites": [{**e, "name": e["name"].upper()} for e in v["entites"]]}
+
+
+def test_une_retouche_du_code_ne_reecrit_aucun_document(versements):
+    """Mêmes sources, fabriqué différent : rien n'est écrit, le relevé garde ce que le cerveau tient, le bilan compte."""
+    v = versements["fiche avec lot et couche 1"]
+    ident = v["document"]["document_id"]
+    bilan: dict = {}
+    ep = pc.EnPlace(SansServeur(), {ident: pc.empreinte(v)}, bilan)
+    assert pc.empreinte(retouche(v)) != pc.empreinte(v)
+    assert ep.verser(retouche(v), {}) is None
+    assert (bilan["inchanges"], bilan["forme_d_avant"], bilan["remplaces"]) == (1, 1, 0)
+    assert ep.apres == {ident: pc.empreinte(v)}
+
+
+def test_un_contenu_identique_sous_d_autres_sources_ne_se_reecrit_pas(versements):
+    v = versements["fiche avec lot et couche 1"]
+    ident = v["document"]["document_id"]
+    bilan: dict = {}
+    ep = pc.EnPlace(SansServeur(), {ident: "s1:autres sources|" + pc.empreinte_fabriquee(v)}, bilan)
+    assert ep.verser(v, {}) is None and (bilan["migres"], bilan["remplaces"]) == (1, 0)
+    assert ep.apres == {ident: pc.empreinte(v)}
+
+
+def test_sources_et_contenu_changes_le_document_se_reecrit(versements):
+    v = versements["fiche avec lot et couche 1"]
+    bilan: dict = {}
+    ep = pc.EnPlace(
+        SansServeur(), {v["document"]["document_id"]: "s1:autres sources|autre contenu"}, bilan, compter=True
+    )
+    ep.verser(v, {})
+    assert (bilan["migres"], bilan["remplaces"], bilan["inchanges"]) == (0, 1, 0)
+
+
+def test_les_sources_d_une_fiche_suivent_son_texte_son_en_tete_verse_et_son_lot(versements, tmp_path):
+    base = versements["fiche sans lot"]["sources"]
+    assert versements["fiche avec lot et couche 1"]["sources"] != base  # le lot et la couche 1
+    p = tmp_path / FICHE
+    texte = p.read_text(encoding="utf-8")
+    p.write_text(texte.replace('date: "2026-11-18"', 'date: "2026-11-18"\nhors_document: "x"'), encoding="utf-8")
+    assert pc.versement_d_une_fiche(FICHE, None, None, None, None, tmp_path)["sources"] == base  # champ non versé
+    p.write_text(texte.replace("Le texte", "Un autre texte"), encoding="utf-8")
+    assert pc.versement_d_une_fiche(FICHE, None, None, None, None, tmp_path)["sources"] != base
+    p.write_text(texte.replace("2026-11-18", "2026-11-19"), encoding="utf-8")
+    assert pc.versement_d_une_fiche(FICHE, None, None, None, None, tmp_path)["sources"] != base
 
 
 def test_la_reference_couvre_des_entites_des_relations_et_un_texte(versements):
@@ -117,7 +178,7 @@ def test_une_forme_precedente_declaree_met_le_releve_a_jour_sans_rien_ecrire(ver
     ident = v["document"]["document_id"]
     monkeypatch.setattr(pc, "FORMES_PRECEDENTES", [avant_le_changement])
     bilan: dict = {}
-    ep = pc.EnPlace(SansServeur(), {ident: pc.empreinte(avant_le_changement(v))}, bilan, compter=compter)
+    ep = pc.EnPlace(SansServeur(), {ident: pc.empreinte_fabriquee(avant_le_changement(v))}, bilan, compter=compter)
     vus: dict = {}
     assert ep.verser(v, vus) is None
     assert (bilan["migres"], bilan["remplaces"], bilan["inchanges"], bilan["ajoutes"]) == (1, 0, 0, 0)
@@ -130,7 +191,7 @@ def test_sans_forme_precedente_une_empreinte_changee_remplace_le_document(versem
     ident = v["document"]["document_id"]
     assert pc.FORMES_PRECEDENTES == []  # aucune migration en cours : le relevé de chaque cerveau est à la forme du jour
     bilan: dict = {}
-    ep = pc.EnPlace(SansServeur(), {ident: pc.empreinte(avant_le_changement(v))}, bilan, compter=True)
+    ep = pc.EnPlace(SansServeur(), {ident: pc.empreinte_fabriquee(avant_le_changement(v))}, bilan, compter=True)
     ep.verser(v, {})
     assert (bilan["migres"], bilan["remplaces"]) == (0, 1)
 

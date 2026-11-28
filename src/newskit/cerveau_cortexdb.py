@@ -1080,9 +1080,11 @@ def _dans_le_servi(
 
     adresse, jeton = ecriture
     cible, version = chemin_cerveau(graphe), version_binaire()
+    phases, t = {"comptage_s": round(time.time() - t0, 1)}, time.time()  # où part le temps, phase par phase
     r = lancer_client(
         [*puits, "--adresse", adresse, "--jeton", jeton, "--empreintes-avant", str(p_emp), "--releve", str(p_emp)]
     )
+    phases["versement_s"], t = round(time.time() - t, 1), time.time()
     if r.returncode:
         raise RuntimeError(f"versement dans le cerveau servi : {(r.stdout + r.stderr)[-800:]}")
     versement = json.loads(r.stdout.strip().splitlines()[-1])
@@ -1120,19 +1122,22 @@ def _dans_le_servi(
         "vecteurs_encodes": encodes,
         "duree_s": round(time.time() - t0, 1),
     }
-    passage_s = bilan["duree_s"]  # la mesure du passage ne compte pas l'entretien qui suit
+    passage_s = bilan["duree_s"]  # le plan et la mesure du passage ne comptent pas l'entretien qui suit
+    phases["controle_s"], t = round(time.time() - t, 1), time.time()
     bilan["historique_elague"] = elaguer_historique_servi(vivant)
+    phases["entretien_s"] = round(time.time() - t, 1)
     bilan["duree_s"] = round(time.time() - t0, 1)
     bilan.update(
+        phases=phases,
         plan=plan,
         prevu_s=prevu,
-        ecart_au_plan=ecart_au_plan(prevu, bilan["duree_s"]),
+        ecart_au_plan=ecart_au_plan(prevu, passage_s),
         mesures=mesures_apres(mesures, "en_place", versement, passage_s, version, servi=True),
     )
     if (bilan["ecart_au_plan"] or 0) > DEPASSEMENT:
         print(
-            f"  {graphe} : contrôle : {bilan['duree_s']:.0f} s pour {prevu} s prévues "
-            f"(+{100 * bilan['ecart_au_plan']:.0f} %)",
+            f"  {graphe} : contrôle : {passage_s:.0f} s pour {prevu} s prévues "
+            f"(+{100 * bilan['ecart_au_plan']:.0f} %) ; phases : {phases}",
             file=sys.stderr,
         )
     if cfg.cerveau_continu(graphe):

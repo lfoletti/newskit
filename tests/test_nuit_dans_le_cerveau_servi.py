@@ -163,6 +163,7 @@ def test_l_historique_s_elague_par_le_serveur_vivant_et_le_bilan_le_dit(servi):
     assert (adresse, jeton, nom) == ("127.0.0.1:1", "cle", "vacuum_graph")
     assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", args["before"]) and "dry_run" not in args
     assert bilan["historique_elague"] == 12 and bilan["sans_lecture"] == 8
+    assert set(bilan["phases"]) == {"comptage_s", "versement_s", "controle_s", "entretien_s"}
 
 
 def test_un_elagage_refuse_ne_defait_pas_le_passage(servi, monkeypatch, capsys):

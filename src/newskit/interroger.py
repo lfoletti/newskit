@@ -47,8 +47,11 @@ def repondre(question: str, appeler) -> dict:
         return {"question": question, "sources": [], "erreur": "question"}
     try:
         r = appeler("th_recall", {"query": question, "brains": [cerveau()], "top_k": SOURCES, "syntheses": 0})
-    except Exception:  # noqa: BLE001 — toute panne se dit telle
-        return {"question": question, "sources": [], "erreur": "indisponible"}
+    except Exception as e:  # noqa: BLE001 — toute panne se dit telle
+        # Un délai dépassé a son nom : le moteur cherche encore, et la station qui reprendrait sur « indisponible »
+        # lancerait la même recherche à côté de la première (29.11.2026).
+        delai = isinstance(e, TimeoutError) or isinstance(getattr(e, "reason", None), TimeoutError)
+        return {"question": question, "sources": [], "erreur": "delai" if delai else "indisponible"}
     sources = [
         {
             "titre": h.get("title", ""),

@@ -434,6 +434,30 @@ def elaguer_historique(cerveau: Path) -> int:
         c.close()
 
 
+def sans_fusion_a_la_suppression(cerveau: Path) -> bool:
+    """Coupe, dans l'index des noms de nœuds, la fusion de segments que FTS5 lance à chaque suppression (`deletemerge`
+    à 0 ; le réglage vit dans le fichier, une connexion ouverte le relit). Effacer le graphe d'un document supprime une
+    centaine de nœuds : la fusion écrivait un tiers du volume et prenait 62 % du calcul. Mesuré le 29.11.2026 au
+    serveur, copie du cerveau d'ingénierie, 20 effacements : 231 Mo écrits et 15,7 à 40,3 s, puis 162 Mo et 3,1 à
+    9,6 s ; même état final, mêmes réponses de l'index. Les fusions ordinaires des écritures restent. Rend vrai si le
+    réglage est posé ; un cerveau sans cet index, ou un SQLite qui ne le lit pas, ne fait jamais échouer un passage."""
+    if not cerveau.exists():  # sqlite3.connect créerait un fichier vide à la place du cerveau
+        return False
+    try:
+        c = sqlite3.connect(cerveau, timeout=120)
+        try:
+            if ("deletemerge", 0) in c.execute("SELECT k, v FROM graph_node_folds_fts_config").fetchall():
+                return True
+            c.execute("INSERT INTO graph_node_folds_fts(graph_node_folds_fts, rank) VALUES('deletemerge', 0)")
+            c.commit()
+            return True
+        finally:
+            c.close()
+    except sqlite3.Error as e:
+        print(f"fusion à la suppression non coupée dans {cerveau.name} ({e})", file=sys.stderr, flush=True)
+        return False
+
+
 def compacter(source: Path, dest: Path) -> None:
     """VACUUM INTO : une seule copie compacte écrite, quand VACUUM en place en écrit deux (copie, puis journal)."""
     c = sqlite3.connect(source)
@@ -998,6 +1022,7 @@ def _construire(
         raise RuntimeError(f"versement : {(r.stdout + r.stderr)[-800:]}")
     versement = json.loads(r.stdout.strip().splitlines()[-1])
     journal_elague = elaguer_journal(neuf)
+    sans_fusion_a_la_suppression(neuf)  # un cerveau neuf ne l'a pas ; une copie du servi le garde
     with Encodeur(graphe, DOSSIER / f"{graphe}.encodeur.log") as e:
         octets = 4 * e.dim + 4
         if mode == "en_place" and precedent.get("encodeur") != e.nom:
@@ -1112,6 +1137,7 @@ def _dans_le_servi(
 
     adresse, jeton = ecriture
     cible, version = chemin_cerveau(graphe), version_binaire()
+    sans_fusion_a_la_suppression(cible)  # avant les effacements du passage ; rien ne s'écrit s'il y est déjà
     phases, t = {"comptage_s": round(time.time() - t0, 1)}, time.time()  # où part le temps, phase par phase
     r = lancer_client(
         [*puits, "--adresse", adresse, "--jeton", jeton, "--empreintes-avant", str(p_emp), "--releve", str(p_emp)]

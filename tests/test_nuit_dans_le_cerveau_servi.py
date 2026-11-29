@@ -204,3 +204,39 @@ def test_des_cles_non_tenues_ne_defont_pas_le_passage(monkeypatch, capsys):
 
     monkeypatch.setattr(graphe_cerveau, "tenir_les_cles", lambda g: (_ for _ in ()).throw(OSError("disque plein")))
     assert cc.cles_tenues("g") is None and "clés des tables non tenues" in capsys.readouterr().err
+
+
+def _index_des_noms(chemin):
+    import sqlite3  # noqa: PLC0415
+
+    c = sqlite3.connect(chemin)
+    c.execute(
+        "CREATE VIRTUAL TABLE graph_node_folds_fts USING fts5(folded, content='', contentless_delete=1, tokenize='trigram')"
+    )
+    c.commit()
+    return c
+
+
+def test_la_fusion_a_la_suppression_se_coupe_une_fois_dans_l_index_des_noms(tmp_path):
+    cerveau = tmp_path / "g.db"
+    c = _index_des_noms(cerveau)
+    assert ("deletemerge", 0) not in c.execute("SELECT k, v FROM graph_node_folds_fts_config").fetchall()
+    assert cc.sans_fusion_a_la_suppression(cerveau) is True
+    assert ("deletemerge", 0) in c.execute("SELECT k, v FROM graph_node_folds_fts_config").fetchall()
+    (avant,) = c.execute("PRAGMA data_version").fetchone()
+    assert cc.sans_fusion_a_la_suppression(cerveau) is True  # déjà posé : rien ne s'écrit
+    assert c.execute("PRAGMA data_version").fetchone() == (avant,)
+
+
+def test_un_cerveau_sans_index_des_noms_ne_fait_pas_echouer_le_passage(tmp_path, capsys):
+    import sqlite3  # noqa: PLC0415
+
+    cerveau = tmp_path / "vide.db"
+    sqlite3.connect(cerveau).close()
+    assert cc.sans_fusion_a_la_suppression(cerveau) is False
+    assert "fusion à la suppression non coupée dans vide.db" in capsys.readouterr().err
+
+
+def test_un_cerveau_absent_n_est_pas_cree_par_le_reglage(tmp_path):
+    assert cc.sans_fusion_a_la_suppression(tmp_path / "absent.db") is False
+    assert not (tmp_path / "absent.db").exists()

@@ -240,3 +240,14 @@ def test_un_cerveau_sans_index_des_noms_ne_fait_pas_echouer_le_passage(tmp_path,
 def test_un_cerveau_absent_n_est_pas_cree_par_le_reglage(tmp_path):
     assert cc.sans_fusion_a_la_suppression(tmp_path / "absent.db") is False
     assert not (tmp_path / "absent.db").exists()
+
+
+def test_la_construction_garde_l_index_par_defaut(monkeypatch, tmp_path):
+    # 29.11.2026 : sous CORTEXDB_VECTOR_INDEX=binary, le moteur de la construction ne réparait plus les vecteurs
+    # d'attente (36 morceaux sur 36 restés à encoder, « cerveau incomplet », témoin rouge au serveur).
+    monkeypatch.setenv("CORTEXDB_VECTOR_INDEX", "binary")
+    monkeypatch.setenv("CORTEXDB_BINARY_OVERSAMPLE", "32")
+    monkeypatch.setenv("CORTEXDB_WAL_AUTOCHECKPOINT", "off")
+    env = cc.Serveur(tmp_path / "c.db", tmp_path / "j.log").env
+    assert "CORTEXDB_VECTOR_INDEX" not in env and "CORTEXDB_BINARY_OVERSAMPLE" not in env
+    assert env["CORTEXDB_WAL_AUTOCHECKPOINT"] == "off"

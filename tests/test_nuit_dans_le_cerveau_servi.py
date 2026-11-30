@@ -242,12 +242,12 @@ def test_un_cerveau_absent_n_est_pas_cree_par_le_reglage(tmp_path):
     assert not (tmp_path / "absent.db").exists()
 
 
-def test_la_construction_garde_l_index_par_defaut(monkeypatch, tmp_path):
-    # 29.11.2026 : sous CORTEXDB_VECTOR_INDEX=binary, le moteur de la construction ne réparait plus les vecteurs
-    # d'attente (36 morceaux sur 36 restés à encoder, « cerveau incomplet », témoin rouge au serveur).
+def test_la_construction_suit_l_index_des_vecteurs_du_serveur(monkeypatch, tmp_path):
+    # 30.11.2026 : CortexDB 2.177.1 (#284) répare les vecteurs d'attente sous l'index binaire ; la construction
+    # tourne avec le réglage des unités, comme le cerveau servi (le contournement du 29.11.2026 est retiré).
     monkeypatch.setenv("CORTEXDB_VECTOR_INDEX", "binary")
     monkeypatch.setenv("CORTEXDB_BINARY_OVERSAMPLE", "32")
     monkeypatch.setenv("CORTEXDB_WAL_AUTOCHECKPOINT", "off")
     env = cc.Serveur(tmp_path / "c.db", tmp_path / "j.log").env
-    assert "CORTEXDB_VECTOR_INDEX" not in env and "CORTEXDB_BINARY_OVERSAMPLE" not in env
+    assert env["CORTEXDB_VECTOR_INDEX"] == "binary" and env["CORTEXDB_BINARY_OVERSAMPLE"] == "32"
     assert env["CORTEXDB_WAL_AUTOCHECKPOINT"] == "off"

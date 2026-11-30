@@ -544,10 +544,8 @@ class Serveur:
 
     def __init__(self, cerveau: Path, journal: Path, encodeur_url: str | None = None, dim: int = 0, delai: float = 60):
         self.port, self.jeton, self.delai = port_libre(), secrets.token_hex(8), delai
-        # La construction garde l'index des vecteurs par défaut : sous CORTEXDB_VECTOR_INDEX=binary, le moteur ne
-        # remplace pas les vecteurs d'attente (64 dimensions) par ceux de l'encodeur (témoin rouge, 29.11.2026).
         self.env = {
-            **{k: v for k, v in os.environ.items() if k not in ("CORTEXDB_VECTOR_INDEX", "CORTEXDB_BINARY_OVERSAMPLE")},
+            **os.environ,
             "CORTEXDB_PATH": str(cerveau),
             "CORTEXDB_GRPC_TOKEN": self.jeton,
             "CORTEXDB_GRPC_ADDR": f"127.0.0.1:{self.port}",

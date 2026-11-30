@@ -4,6 +4,37 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; les v
 
 ## [Non publié]
 
+## [0.1.90] - 2026-11-30
+
+### Ajouté
+
+- La nuit écrit dans le cerveau servi : ni copie, ni second serveur, ni publication ; le relevé suit chaque écriture.
+  Plafond de nuit (`--plafond`) : un passage dont la durée prévue dépasse le plafond est refusé avant d'écrire, le
+  refus est signalé au bilan ; jamais de reconstruction choisie seule. `--compter` rend le plan seul.
+- Empreinte double (sources et contenu fabriqué) ; chaque partie d'un document (texte, vecteurs, entité, relation) ne
+  se réécrit que si elle a changé.
+- Passage continu : synthèses et alias entrent au cerveau au fil du jour.
+- Spécialisations : poser, retirer, extraire un domaine entier d'un cerveau (`python -m newskit.specialisation`).
+- Bilan de la nuit : durée de chaque phase.
+- Crochet pre-push : ruff sur les fichiers touchés, pytest sur les tests des modules touchés.
+
+### Modifié
+
+- La découpe d'un document se dit à chaque versement (120 mots, sans recouvrement), quelle que soit la découpe par
+  défaut du moteur.
+- La fusion de segments à la suppression est coupée dans l'index plein texte des noms du cerveau.
+- La construction suit l'index des vecteurs du serveur (CortexDB 2.177.1 répare les vecteurs d'attente sous l'index
+  binaire) ; le contournement du 29.11.2026 est retiré.
+- Ménage de K : `extraire_structure` retiré ; `structure.json` ne s'écrit plus.
+
+### Corrigé
+
+- Interroger : un délai dépassé se dit « delai » et la station ne relance plus la même recherche.
+- Un serveur de cerveau mort au démarrage arrête l'attente du port.
+- L'encodeur d'un passage écrit son compte de vecteurs à l'arrêt par SIGTERM.
+- Une entité garde sa clé quand le dernier lot écrit change son ancien identifiant ; pyramide et acuité lues sous les
+  noms du cerveau.
+
 ## [0.1.89] - 2026-11-28
 
 ### Modifié

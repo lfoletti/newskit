@@ -20,6 +20,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -31,6 +32,7 @@ from newskit import config_sources as cfg
 from newskit import couts, fiche, media, procedes
 from newskit import procedes_formes as pf
 from newskit import extraire_concepts as ec
+from newskit import lecture_vlm
 from newskit.collecte_pdf_local import lire_pdf, nettoyer
 from newskit.commun import RACINE
 
@@ -62,6 +64,11 @@ def _sortie_de(type_: str, passe: dict, cle: str) -> Path:
 
 def _cache_texte(cle: str) -> Path:
     return RACINE / "cache" / "procedes" / "textes" / f"{cle}.txt"
+
+
+def _cache_vlm(cle: str) -> Path:
+    """Les tranches transcrites par le VLM d'un PDF scanné, gardées jusqu'à ce que toutes ses passes soient faites."""
+    return RACINE / "cache" / "procedes" / "textes" / f"{cle}.vlm"
 
 
 def manquants(type_: str) -> dict:
@@ -122,9 +129,10 @@ def adresse(decl: dict, champs: dict) -> str | None:
         return None
 
 
-def texte(chemin: Path, champs: dict, cle: str, decl: dict) -> str | None:
+def texte(chemin: Path, champs: dict, cle: str, decl: dict, graphe: str | None = None) -> str | None:
     """Le texte que lisent les passes : le texte intégral (PDF lu une fois, gardé en cache le temps des passes,
-    jamais le PDF), ou le corps de la fiche sans texte intégral. None sans adresse ou sur un échec."""
+    jamais le PDF), ou le corps de la fiche sans texte intégral. None sans adresse ou sur un échec. Un PDF scanné
+    se lit par le VLM (lecture_vlm), selon `texte.vlm` ; ses tranches transcrites restent en cache jusqu'au bout."""
     if not decl["texte"]["integral"]:
         return fiche.lire_fichier(chemin)[1]
     cache = _cache_texte(cle)
@@ -139,6 +147,10 @@ def texte(chemin: Path, champs: dict, cle: str, decl: dict) -> str | None:
         telecharger(url, pdf)
         time.sleep(PAUSE)
         brut, _, _ = lire_pdf(pdf)
+        if lecture_vlm.faut_il(pdf, brut, decl["texte"].get("vlm", "auto")):
+            brut = lecture_vlm.transcrire(pdf, _cache_vlm(cle), graphe, cle)
+            if brut is None:
+                return None
     except Exception:  # noqa: BLE001 — réseau, PDF illisible : la fiche attend le passage suivant
         return None
     finally:
@@ -228,7 +240,7 @@ def passer(graphe: str, type_: str, decl: dict, passe: dict, chemin: Path, champ
     nom, forme = passe["nom"], passe["forme"]
     if deja_faite(type_, passe, cle):
         return f"déjà  {nom} {cle}"
-    t = texte(chemin, champs, cle, decl)
+    t = texte(chemin, champs, cle, decl, graphe)
     if t is None:
         return f"!! {nom} {cle} : pas de texte"
     note = f"{type_}:{nom} {cle}"
@@ -315,6 +327,7 @@ def achever(type_: str, decl: dict, chemin: Path, cle: str) -> list[str]:
     if reposer_lot(chemin, type_, decl):
         lignes.append(f"lot {cle} : formes reposées")
     _cache_texte(cle).unlink(missing_ok=True)
+    shutil.rmtree(_cache_vlm(cle), ignore_errors=True)
     return lignes
 
 

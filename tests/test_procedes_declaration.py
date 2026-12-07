@@ -82,7 +82,7 @@ def test_sans_declaration_rien():
 def test_une_declaration_complete_se_lit_dans_l_ordre_des_passes(media):
     d = procedes.declaration(complet(), media)["papier"]
     assert d["nom"] == "papier" and d["contenu"] == {"champ": "arxiv_id"}
-    assert d["texte"] == {"integral": True, "adresse": None, "mots_max": 45000}
+    assert d["texte"] == {"integral": True, "adresse": None, "mots_max": 45000, "vlm": "auto"}
     assert [p["nom"] for p in d["passes"]] == ["lecture", "procede", "architecture"]
     assert d["passes"][0] == {
         "nom": "lecture",
@@ -105,7 +105,7 @@ def test_les_valeurs_par_defaut(media):
     for k in ("texte", "extraction", "mentions", "appel"):
         del decl["papier"][k]
     d = procedes.declaration(decl, media)["papier"]
-    assert d["texte"] == {"integral": True, "adresse": None, "mots_max": procedes.MOTS_MAX}
+    assert d["texte"] == {"integral": True, "adresse": None, "mots_max": procedes.MOTS_MAX, "vlm": "auto"}
     assert d["extraction"] == {"volume": None}
     assert d["mentions"] is False and d["appel"] == "claude_p"
 
@@ -296,7 +296,15 @@ def test_l_appel_par_claude_p_ou_par_lots(media, appel):
 
 @pytest.mark.parametrize(
     "texte",
-    [{"integral": "oui"}, {"mots_max": 999}, {"mots_max": 200001}, {"mots_max": True}, {"pdf": 1}, "entier"],
+    [
+        {"integral": "oui"},
+        {"mots_max": 999},
+        {"mots_max": 200001},
+        {"mots_max": True},
+        {"pdf": 1},
+        {"vlm": "oui"},
+        "entier",
+    ],
 )
 def test_le_texte_lu(media, texte):
     decl = complet()

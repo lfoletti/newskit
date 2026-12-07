@@ -12,6 +12,7 @@ contenu :
           integral: true
           adresse: "https://arxiv.org/pdf/{arxiv_id}"   # le PDF, d'après l'en-tête ; un champ `pdf` l'emporte
           mots_max: 45000
+          vlm: auto                              # un scan se lit par le VLM : auto (défaut), toujours ou jamais
         convention: ontologie.yaml               # obligatoire : types de nœuds et relations admis
         passes:                                  # dans l'ordre d'exécution
           lecture: {consigne: procedes/lecture.txt, sortie: corps, mots_min: 500}  # la réponse devient le corps
@@ -35,6 +36,7 @@ import yaml
 MOTS_MAX = 45000  # mots du texte intégral donnés au modèle (un PDF fait près de 3 jetons par mot)
 MOTS_BORNES = (1000, 200000)
 APPELS = ("claude_p", "lots")
+VLM = ("auto", "toujours", "jamais")  # la lecture d'un scan par un modèle de vision (lecture_vlm)
 SORTIES = ("corps",)
 # Ce que chaque forme pose au graphe : les types de nœuds et les relations que la convention doit admettre.
 FORMES = {
@@ -149,8 +151,8 @@ def _type_de_contenu(nom, v, racine: Path) -> dict:
         raise ValueError(f"{nom}.convention : obligatoire, un procédé sans convention se refuse")
     conv = convention(_fichier(racine, v["convention"], f"{nom}.convention"))
     t = v.get("texte", {})
-    if not isinstance(t, dict) or set(t) - {"integral", "adresse", "mots_max"}:
-        raise ValueError(f"{nom}.texte : {{integral, adresse, mots_max}} attendu, lu {t!r}")
+    if not isinstance(t, dict) or set(t) - {"integral", "adresse", "mots_max", "vlm"}:
+        raise ValueError(f"{nom}.texte : {{integral, adresse, mots_max, vlm}} attendu, lu {t!r}")
     adresse = t.get("adresse")
     if adresse is not None and (not isinstance(adresse, str) or not re.match(r"^https?://\S+$", adresse)):
         raise ValueError(f"{nom}.texte.adresse : une adresse http(s), champs d'en-tête entre accolades, lu {adresse!r}")
@@ -159,6 +161,9 @@ def _type_de_contenu(nom, v, racine: Path) -> dict:
         raise ValueError(f"{nom}.texte.integral : vrai ou faux")
     if not isinstance(mots, int) or not MOTS_BORNES[0] <= mots <= MOTS_BORNES[1]:
         raise ValueError(f"{nom}.texte.mots_max : un entier de {MOTS_BORNES[0]} à {MOTS_BORNES[1]}")
+    vlm = t.get("vlm", "auto")
+    if vlm not in VLM:
+        raise ValueError(f"{nom}.texte.vlm : parmi {list(VLM)}, lu {vlm!r}")
     brutes = v.get("passes")
     if not isinstance(brutes, dict) or not brutes:
         raise ValueError(f"{nom}.passes : au moins une passe")
@@ -187,7 +192,7 @@ def _type_de_contenu(nom, v, racine: Path) -> dict:
     return {
         "nom": nom,
         "contenu": {"champ": c["champ"]},
-        "texte": {"integral": integral, "adresse": adresse, "mots_max": mots},
+        "texte": {"integral": integral, "adresse": adresse, "mots_max": mots, "vlm": vlm},
         "convention": conv,
         "passes": passes,
         "extraction": {"volume": volume},

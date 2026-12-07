@@ -115,7 +115,7 @@ def requetes(graphe: str, type_: str, decl: dict, plafond: int) -> tuple[list[di
         ]
         if not a_faire:
             continue
-        t = pp.texte(chemin, champs, cle, decl)
+        t = pp.texte(chemin, champs, cle, decl, graphe)
         if t is None:
             continue
         fiches += 1

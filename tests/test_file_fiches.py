@@ -319,3 +319,28 @@ def test_la_purge_se_lance_en_ligne_de_commande(monkeypatch):
     with pytest.raises(SystemExit) as fin:
         runpy.run_module("newskit.purger_fiches", run_name="__main__")
     assert fin.value.code == 0
+
+
+# --- Windows (07.12.2026) : `fcntl` n'y existe pas ; la file s'importe et se verrouille quand même
+
+
+def test_la_file_s_importe_sans_fcntl(monkeypatch):
+    import importlib  # noqa: PLC0415
+    import sys  # noqa: PLC0415
+
+    monkeypatch.setitem(sys.modules, "fcntl", None)  # l'import de fcntl lève ImportError, comme sous Windows
+    try:
+        importlib.reload(ff)
+    finally:
+        monkeypatch.undo()
+        importlib.reload(ff)
+
+
+@pytest.mark.skipif(__import__("sys").platform != "win32", reason="msvcrt : Windows seulement")
+def test_sous_windows_le_verrou_passe_par_msvcrt(tmp_path, monkeypatch):
+    monkeypatch.setattr(ff, "_dossier", lambda: tmp_path)
+    with ff._verrou("g"):
+        pass
+    with ff._verrou("g"):  # le verrou est rendu à la sortie
+        pass
+

@@ -20,7 +20,6 @@ quotidien compare tous les fichiers au cerveau.
 from __future__ import annotations
 
 import contextlib
-import fcntl
 import json
 import time
 from pathlib import Path
@@ -59,6 +58,19 @@ def ouverte(graphe: str) -> bool:
 def _verrou(graphe: str):
     """Un seul écrivain à la fois : un ajout ne tombe pas dans une file en cours de réécriture."""
     with open(_dossier() / f"{graphe}.file.verrou", "a", encoding="utf-8") as v:
+        try:
+            import fcntl  # noqa: PLC0415 — POSIX seulement : sous Windows, l'import levait à l'écriture d'une fiche
+        except ImportError:
+            import msvcrt  # noqa: PLC0415
+
+            v.seek(0)
+            msvcrt.locking(v.fileno(), msvcrt.LK_LOCK, 1)  # verrou d'un octet, réessayé dix secondes
+            try:
+                yield
+            finally:
+                v.seek(0)
+                msvcrt.locking(v.fileno(), msvcrt.LK_UNLCK, 1)
+            return
         fcntl.flock(v, fcntl.LOCK_EX)
         yield
 

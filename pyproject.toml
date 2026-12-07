@@ -46,6 +46,8 @@ encodeur = [
     "tokenizers>=0.19",
     "fastembed>=0.3",
 ]
+# La lecture des PDF scannés par un modèle de vision : les pages dessinées en PNG (lecture_vlm).
+vlm = ["pypdfium2>=4.30", "pillow>=10.0"]
 dev = ["pytest>=8.0", "pytest-cov>=5.0", "ruff>=0.6"]
 
 [project.scripts]

@@ -2,7 +2,8 @@
 
 Un scan n'a pas de couche de texte, ou une couche tirée d'une OCR où les formules sont fausses. Le moteur le reconnaît
 à la surface des pages couverte par des images, et le fait transcrire page à page par `claude -p`, qui lit le PDF avec
-l'outil Read. Les tranches transcrites se gardent : une tranche refusée ne fait pas refaire les autres."""
+l'outil Read les pages que le moteur a dessinées en PNG. Les tranches transcrites se gardent : une tranche refusée
+ne fait pas refaire les autres. Une réponse trop courte pour ses pages (un message d'erreur) se refuse."""
 
 from __future__ import annotations
 
@@ -50,16 +51,22 @@ def pdf(chemin: Path, pages: list[float]) -> Path:
     return chemin
 
 
-class Claude:
-    """Un faux `claude -p` : rend une transcription par appel, ou échoue à l'appel demandé."""
+PAGE = " ".join(["mot"] * 400)  # une page transcrite
 
-    def __init__(self, echec: int | None = None):
-        self.echec, self.appels = echec, []
+
+class Claude:
+    """Un faux `claude -p` : rend une transcription par appel (« transcription n » puis du texte), ou échoue à l'appel
+    demandé ; `reponse` remplace la transcription."""
+
+    def __init__(self, echec: int | None = None, reponse: str | None = None):
+        self.echec, self.reponse, self.appels = echec, reponse, []
 
     def __call__(self, args, input=None, cwd=None, **k):
-        self.appels.append({"args": args, "invite": input, "cwd": cwd})
+        images = sorted(p.name for p in cwd.glob("*.png"))
+        self.appels.append({"args": args, "invite": input, "cwd": cwd, "images": images})
         n = len(self.appels)
-        env = {"type": "result", "result": f"transcription {n}", "is_error": n == self.echec, "stop_reason": "end_turn"}
+        texte = self.reponse if self.reponse is not None else f"transcription {n} {PAGE}"
+        env = {"type": "result", "result": texte, "is_error": n == self.echec, "stop_reason": "end_turn"}
         return subprocess.CompletedProcess(args, int(n == self.echec), stdout=json.dumps(env), stderr="")
 
 
@@ -67,6 +74,15 @@ class Claude:
 def sans_registre(monkeypatch):
     monkeypatch.setattr(couts, "en_limite", lambda: False)
     monkeypatch.setattr(couts, "enregistrer", lambda *a, **k: json.loads(getattr(a[3], "stdout", "") or "{}"))
+
+    def dessiner(pdf, debut, fin, dossier):  # pypdfium2 n'est pas une dépendance des tests
+        dossier.mkdir(parents=True, exist_ok=True)
+        images = [dossier / f"page-{i:04d}.png" for i in range(debut, fin + 1)]
+        for image in images:
+            image.write_bytes(b"PNG")
+        return images
+
+    monkeypatch.setattr(lecture_vlm, "dessiner", dessiner)
 
 
 # --- la reconnaissance d'un scan
@@ -111,17 +127,36 @@ def test_les_tranches_couvrent_toutes_les_pages():
     assert lecture_vlm.tranches(0) == []
 
 
-def test_chaque_tranche_part_par_claude_p_qui_lit_le_pdf_avec_read(tmp_path, sans_registre, monkeypatch):
+def test_chaque_tranche_part_par_claude_p_qui_lit_les_images_des_pages(tmp_path, sans_registre, monkeypatch):
     claude = Claude()
     monkeypatch.setattr(lecture_vlm.subprocess, "run", claude)
     p = pdf(tmp_path / "scan.pdf", [1.0] * 12)
     t = lecture_vlm.transcrire(p, tmp_path / "scan.vlm")
-    assert t == "transcription 1\n\ntranscription 2"
-    assert [a["cwd"] for a in claude.appels] == [tmp_path, tmp_path]
-    assert 'pages="1-10"' in claude.appels[0]["invite"] and 'pages="11-12"' in claude.appels[1]["invite"]
-    assert "`scan.pdf`" in claude.appels[0]["invite"]
+    assert t == f"transcription 1 {PAGE}\n\ntranscription 2 {PAGE}"
+    assert [a["cwd"] for a in claude.appels] == [tmp_path / "scan.vlm"] * 2
+    assert claude.appels[1]["images"] == ["page-0011.png", "page-0012.png"]
+    assert "`page-0001.png`" in claude.appels[0]["invite"] and "`page-0010.png`" in claude.appels[0]["invite"]
     args = claude.appels[0]["args"]
     assert args[args.index("--tools") + 1] == "Read" and args[args.index("--allowedTools") + 1] == "Read"
+    assert not list((tmp_path / "scan.vlm").glob("*.png"))  # les images s'effacent après leur tranche
+
+
+def test_un_message_d_erreur_n_est_pas_une_transcription(tmp_path, sans_registre, monkeypatch):
+    erreur = "Je n'ai pas pu faire la transcription : pdftoppm is not installed. " + " ".join(["mot"] * 150)
+    monkeypatch.setattr(lecture_vlm.subprocess, "run", Claude(reponse=erreur))
+    assert lecture_vlm.transcrire(pdf(tmp_path / "scan.pdf", [1.0] * 10), tmp_path / "scan.vlm") is None
+    assert not list((tmp_path / "scan.vlm").glob("*.md"))
+
+
+def test_sans_pypdfium2_aucun_appel(tmp_path, sans_registre, monkeypatch):
+    def absent(*a):
+        raise ImportError("pypdfium2")
+
+    claude = Claude()
+    monkeypatch.setattr(lecture_vlm, "dessiner", absent)
+    monkeypatch.setattr(lecture_vlm.subprocess, "run", claude)
+    assert lecture_vlm.transcrire(pdf(tmp_path / "scan.pdf", [1.0]), tmp_path / "scan.vlm") is None
+    assert claude.appels == []
 
 
 def test_une_tranche_refusee_ne_fait_pas_refaire_les_autres(tmp_path, sans_registre, monkeypatch):
@@ -132,7 +167,7 @@ def test_une_tranche_refusee_ne_fait_pas_refaire_les_autres(tmp_path, sans_regis
     claude = Claude()
     monkeypatch.setattr(lecture_vlm.subprocess, "run", claude)
     t = lecture_vlm.transcrire(p, tmp_path / "scan.vlm")
-    assert len(claude.appels) == 2 and t.startswith("transcription 1\n\n")  # la tranche gardée vient du premier passage
+    assert len(claude.appels) == 2 and t.startswith("transcription 1 ")  # la tranche gardée vient du premier passage
 
 
 def test_en_limite_aucun_appel(tmp_path, sans_registre, monkeypatch):
@@ -143,9 +178,8 @@ def test_en_limite_aucun_appel(tmp_path, sans_registre, monkeypatch):
     assert claude.appels == []
 
 
-def test_chaque_appel_a_sa_ligne_au_registre_sous_le_poste_vlm(tmp_path, monkeypatch):
+def test_chaque_appel_a_sa_ligne_au_registre_sous_le_poste_vlm(tmp_path, sans_registre, monkeypatch):
     lignes = []
-    monkeypatch.setattr(couts, "en_limite", lambda: False)
     monkeypatch.setattr(couts, "enregistrer", lambda poste, *a, **k: lignes.append((poste, k.get("note"))) or {})
     monkeypatch.setattr(lecture_vlm.subprocess, "run", Claude())
     lecture_vlm.transcrire(pdf(tmp_path / "scan.pdf", [1.0] * 3), tmp_path / "scan.vlm", "g", "cle")
@@ -165,7 +199,7 @@ def test_un_scan_se_lit_par_le_vlm_et_ses_tranches_s_effacent_a_la_fin(tmp_path,
     decl = {"texte": {"integral": True, "adresse": "https://exemple.org/{x}", "mots_max": 1000, "vlm": "auto"}}
     p = tmp_path / "fiche.md"
     fiche.ecrire(p, {"title": "Un scan", "x": "1"}, "# Un scan\n", strict=False, hors_graphe=True)
-    assert pp.texte(p, {"x": "1"}, "cle", decl, "g") == "transcription 1"
+    assert pp.texte(p, {"x": "1"}, "cle", decl, "g").startswith("transcription 1 mot mot")
     assert (tmp_path / "cache" / "procedes" / "textes" / "cle.vlm" / "0001-0002.md").exists()
     assert not list((tmp_path / "cache" / "procedes").rglob("*.pdf"))
     pp.achever("papier", {"passes": []}, p, "cle")
